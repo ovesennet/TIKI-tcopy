@@ -1,0 +1,22 @@
+# Made by build.ps1 and the tests
+/build/
+
+# Made by release.ps1: the disks, the guide and the zip
+/release/
+
+# Not part of T-COPY: the TIKI's ROMs and a TIKO disk, for the build and the tests
+/roms/
+/dsk/
+
+__pycache__/
+*.pyc
+
+# MAME's own state, should it be written here
+cfg/
+nvram/
+snap/
+*.sta
+
+.vscode/
+Thumbs.db
+desktop.ini
