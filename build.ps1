@@ -2,11 +2,8 @@
 # tcopy200.dsk, tcopy400.dsk, tcopy800.dsk), build\DT.COM (the disk driver's test program),
 # and build\test.dsk, a TIKO disk with both programs.
 #
-# It needs Python 3 with Pillow, and z88dk in C:\z88dk\bin or $env:Z88DK_BIN. Two things that
-# are not part of T-COPY have to be put in first:
-#   roms\tiki100\tikirom-2.03w.u10   the TIKI's ROM: the letters on the screen are from it.
-#                                    The tests also need 53ls140.u4 there
-#   dsk\base400.dsk                  a 400 KB TIKO disk
+# It needs Python 3 with Pillow, and z88dk in C:\z88dk\bin or $env:Z88DK_BIN. A 400 KB TIKO
+# disk, which is not part of T-COPY, has to be put in first: dsk\base400.dsk, for test.dsk.
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot; $out = "$root\build"
 $z88dk = if ($env:Z88DK_BIN) { $env:Z88DK_BIN } else { "C:\z88dk\bin" }

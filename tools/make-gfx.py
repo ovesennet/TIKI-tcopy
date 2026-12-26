@@ -72,12 +72,12 @@ def thin_line(c):
 
 def texts(c, draw):
     """Asm lines for the texts a function draws: line, byte, pixel, colour (+128 = wide), text."""
-    s = S.Screen(c); draw(s)
+    s = S.Screen(c, draws=False); draw(s)
     return [f'    defb {y}, {b}, {p}, {NAMES.index('g5' if col == 'grey' else col) + 128 * wide}, "{t}", 0' for y, b, p, col, wide, t in s.log] + ["    defb 255"]
 
 
 def place(c, draw):
-    s = S.Screen(c); draw(s); _, b, p, *_ = s.log[-1]
+    s = S.Screen(c, draws=False); draw(s); _, b, p, *_ = s.log[-1]
     return f"{b}, {p}"
 
 

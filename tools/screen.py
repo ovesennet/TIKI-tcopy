@@ -5,7 +5,7 @@ lines: a byte is 2 pixels in 16 colours and 4 pixels in 4 colours. make-gfx.py t
 the pictures and the places of the texts from here, make-picture.py draws the README's,
 and the tests compare the program's screen with draw(), pixel for pixel.
 """
-import os
+import functools, os
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,25 +25,27 @@ rgb = lambda b: tuple(round(v * 255 / m) for v, m in ((b >> 5, 7), (b >> 2 & 7, 
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 
 
-def rom_font():
+@functools.cache
+def font():
+    """The TIKI's letters, as T-COPY draws them. The ROM is read only when a text is drawn."""
     rom, at, out = open(ROM, "rb").read(), 0x1A19, {}
     for ch in range(32, 128):
         _, n = rom[at], rom[at + 1]
         out[chr(ch)] = [r >> 1 & 0x7C for r in (list(rom[at + 2:at + 2 + n]) + [0] * 8)[:8]]
         at += 2 + n
+    # Our own 0: the ROM's is only four dots wide, which cannot be in the middle of a cell.
+    out["0"] = [int(r, 2) << 2 for r in ("01110", "10001", "10001", "10001", "10001", "10001", "01110", "00000")]
     return out
 
 
 LEFT = 4                # bytes: the layout is 120 of 128 wide, and this puts it in the middle
 RIGHT = {16: 120.5, 4: 120.25}  # where everything ends: one pixel past 120, with the grid's last line
-FONT = rom_font()
-FONT["0"] = [int(r, 2) << 2 for r in ("01110", "10001", "10001", "10001", "10001", "10001", "01110", "00000")]
-# (our own: the ROM's is only four dots wide, which cannot be in the middle of a cell)
 
 
 class Screen:
-    def __init__(self, colours, dark=False):                 # dark: only in 16 colours
+    def __init__(self, colours, dark=False, draws=True):     # dark: only in 16 colours. draws=False: texts are only logged
         self.c, self.p16 = colours, DARK if dark else P16
+        self.draws = draws
         self.pp = 2 if colours == 16 else 4                  # pixels in a byte
         self.w = 128 * self.pp
         self.im = Image.new("RGB", (self.w, 256))
@@ -79,9 +81,10 @@ class Screen:
     def text(self, bx, y, s, name, wide=False):
         x = int(bx * self.pp + .5)
         self.log.append((y, x // self.pp, x % self.pp, name, bool(wide), s))
+        if not self.draws: return
         sx = 2 if wide else 1
         for ch in s:
-            for j, row in enumerate(FONT[ch]):
+            for j, row in enumerate(font()[ch]):
                 for i in range(6):
                     if row >> (6 - i) & 1:
                         for a in range(sx):

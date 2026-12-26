@@ -121,10 +121,7 @@ T-COPY is built on Windows, with PowerShell 7. It needs:
 
 - Python 3 with Pillow
 - [z88dk](https://z88dk.org) in `C:\z88dk`, or its `bin` folder in `Z88DK_BIN`
-- the TIKI's ROM `tikirom-2.03w.u10` in `roms\tiki100`. The letters on the screen are taken from it
-- a 400 KB TIKO disk, `dsk\base400.dsk`
-
-The ROM and the TIKO disk are not included.
+- a 400 KB TIKO disk, `dsk\base400.dsk`, for the test disk. It is not included
 
 ```powershell
 .\build.ps1
@@ -134,7 +131,7 @@ This makes `TCOPY.COM` and the start disks in `build`. `release.ps1` also makes 
 everything in `release` with a version number.
 
 The tests run T-COPY in [MAME](https://www.mamedev.org), from `C:\mame287\mame.exe` or the path in `MAME`. They also need the
-ROM `53ls140.u4` in `roms\tiki100`:
+TIKI's ROMs, `tikirom-2.03w.u10` and `53ls140.u4`, in `roms\tiki100`. These are not included either:
 
 ```powershell
 python tests\screen\run.py
