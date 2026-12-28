@@ -44,9 +44,9 @@ def unpack(t, pairs): return [x for c in t for x in (unpack(pairs[c - 128], pair
 
 lines = [x for x in open(os.path.join(S.ROOT, "src", "tcopy", "messages.txt")).read().split("\n") if x and x[0] != ";"]
 items = []                      # (label, colour, texts)
-for i in range(0, len(lines), 3):
+for i in range(0, len(lines), 2):
     name, colour = lines[i].split()
-    items.append((name, colour, [(lines[i + 1], encode(name, lines[i + 1], 38)), (lines[i + 2], encode(name, lines[i + 2], 76))]))
+    items.append((name, colour, [(lines[i + 1], encode(name, lines[i + 1], 38))]))
 for i, (title, colour, rows) in enumerate((*S.HELP, S.INFO, S.FORMAT)):
     assert len(rows) == S.PAGE_ROWS, title
     if title == S.VER: assert len(title) <= 9, f"{title}: too long for its place on the page"

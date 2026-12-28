@@ -1,8 +1,7 @@
 # T-COPY
 
 A disk copier for the TIKI-100, in the style of X-Copy on the Amiga. It copies, formats and checks disks of 90, 200, 400
-and 800 KB, with two drives or with one, and can copy a small disk to a bigger one. It is worked with the keyboard, in 16
-or 4 colours.
+and 800 KB, with two drives or with one, and can copy a small disk to a bigger one. It is worked with the keyboard.
 
 ![](docs/images/screen.png)
 
@@ -17,8 +16,8 @@ T-COPY has a start disk of its own for each size, in `T-COPY.zip`. There is no T
 | `T-COPY-400.dsk` | Double-sided drive, 40 tracks |
 | `T-COPY-800.dsk` | Double-sided drive, 80 tracks |
 
-Put the disk in A: and start the TIKI. From TIKO, the program is `TCOPY`, or `TCOPY 4` to start in 4 colours. It is the
-only file on the disks, `TCOPY.COM`, and can be copied to any TIKO disk.
+Put the disk in A: and start the TIKI. From TIKO, the program is `TCOPY`. It is the only file on the disks,
+`TCOPY.COM`, and can be copied to any TIKO disk.
 
 `Q` leaves T-COPY. It starts the TIKI again from the disk in A:.
 
@@ -30,10 +29,29 @@ only file on the disks, `TCOPY.COM`, and can be copied to any TIKO disk.
 2. Press `S` until the upper lamp is lit at the source's drive, and `T` until the lower one is at the target's.
 3. Press `G`. If there is something on the target, T-COPY asks before it erases it.
 
+T-COPY reads up to 40 KB, which is 8 full tracks, writes them in a row, and goes back for more. That way it seldom has to
+change between the drives. A full disk takes about this long, with verify. The drives can add a little:
+
+| Disk | Time |
+| --- | --- |
+| 200 KB | 0:51 |
+| 400 KB | 1:32 |
+| 800 KB | 3:00 |
+
 **With one drive**
 
 1. Press `S` and `T` until both lamps are lit at the same drive.
 2. Press `G`, and change the disk each time T-COPY asks for it. If the wrong disk is put in, it says so.
+
+T-COPY then holds up to 56 KB at a time, 16 KB of it in graphics memory where it does not show. Empty sectors take no room, so
+these are the most disks that have to be put in, for a disk that is completely full:
+
+| Disk | Disks put in |
+| --- | --- |
+| 90 KB | 4 |
+| 200 KB | 8 |
+| 400 KB | 16 |
+| 800 KB | 30 |
 
 The size is found automatically. Cover the notch on the source disk, so that nothing can be written to it.
 
@@ -77,13 +95,26 @@ Space goes to the next one.
 | `L` | List of the tracks with errors |
 | `I` | Disk info: what is in the two drives |
 | `H` or `HJELP` | Help, four pages |
-| `C` | 16 or 4 colours |
-| `D` | Dark red colours on or off, only in 16 |
 | `Q` | Quit |
+
+## The grid
+
+There is a cell for each track, on both sides of the disk.
+
+| In the cell | What |
+| --- | --- |
+| `R` | The track is being read, or is in memory and not written yet |
+| `W` | It is being written |
+| `V` | It is being compared with the original |
+| `0` | It is good |
+| `1` to `8` | It has an error |
+| `-` | There are no files on it |
+
+If a copy is stopped, the tracks that were only in memory are not on the target.
 
 ## Errors
 
-Each track gets a green `0` when it is good, and a red number when it is not. A `-` is a track without files.
+The red number in the grid tells what is wrong with the track:
 
 | Number | What is wrong |
 | --- | --- |
@@ -101,6 +132,39 @@ T-COPY tries many times by itself, and then asks:
 - `R` tries again. Cleaning the disk or the drive can help.
 - `S` skips the track, and `A` this one and all later ones. As much as possible of a skipped track is copied.
 - `BRYT` stops.
+
+## T-COPY compared to RÅKOPI
+
+RÅKOPI is the disk copier on the TIKO disk. Both programs copied the same disks with one drive, in MAME. Swaps are how many
+times a disk is put in, the first one too. The time is only the work, not the changing of disks.
+
+| Disk | In use | RÅKOPI swaps | T-COPY swaps | RÅKOPI time | T-COPY time |
+| --- | --- | --- | --- | --- | --- |
+| 200 KB | Full | 10 | **8** | 1:00 | 1:04 |
+| 200 KB | Half | 10 | **4** | 1:00 | 0:52 |
+| 200 KB | 20 % | 10 | **2** | 1:00 | 0:47 |
+| 400 KB | Full | 20 | **16** | 1:44 | 2:02 |
+| 400 KB | Half | 20 | **8** | 1:44 | 1:40 |
+| 400 KB | 20 % | 20 | **4** | 1:44 | 1:29 |
+| 800 KB | Full | 40 | **30** | 3:28 | 4:06 |
+| 800 KB | Half | 40 | **16** | 3:28 | 3:21 |
+| 800 KB | 20 % | 40 | **6** | 3:28 | 2:54 |
+
+RÅKOPI is version 1.3, from TIKO 4.01. The rest of the half and 20 % disks has never been used. Erased files count as in use,
+but USED leaves them out.
+
+T-COPY can also:
+
+- find the size of the disk by itself. RÅKOPI is told with options, such as `DD ET DS`
+- copy only the tracks with files, with USED
+- see that the wrong disk is in the drive, before anything is written to it
+- ask before it erases a disk that is not empty
+- compare what it has written with the original, byte for byte. RÅKOPI only checks that it can be read
+- show each track, and what is wrong with it, and try again, skip it or go on
+- finish the copy when a part of the target is bad. RÅKOPI stops
+- copy a small disk to a bigger one
+- format disks, check them, and show what is on them
+- start without TIKO, from its own disk
 
 ## The disk files
 

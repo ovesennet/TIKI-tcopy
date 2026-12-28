@@ -7,11 +7,11 @@
 
     PUBLIC  key_format, format_keys, pg_format
     EXTERN  mode, start_track, end_hand, side_hand, target, format_size, verify, errors, message
-    EXTERN  set_mode, change_field, key_target, key_colours, key_dark, show_page, say
+    EXTERN  set_mode, change_field, key_target, show_page, say
     EXTERN  scr_value, scr_drives, fill, nth_text, on_off, pg_draw, pg_text, names, format_facts
     EXTERN  take_drives, run, run_ended, finished, ask, fd_exit
     EXTERN  msg_which_drive, msg_options, msg_again, msg_again_bad, msg_done, msg_ready
-    EXTERN  COL_BLACK, COL_LIME, COL_G5, COL_BLUE, COL_WHITE, COL_LINE
+    EXTERN  COL_BLACK, COL_GREY, COL_GREEN, COL_LINE
 
 R_DRIVE         equ 0           ; rows that can be chosen
 R_SIZE          equ 1
@@ -162,7 +162,7 @@ pg_format:
     ld      a, HELP_PAGES + 1
     call    pg_draw             ; HL = the text after it: format_hint
     ld      de, LIST_Y * 256 + HINT + 3
-    ld      bc, 3 * 256 + COL_WHITE
+    ld      bc, 3 * 256 + COL_GREY
     call    fm_texts
     ld      de, LIST_Y * 256 + HINT
     ld      bc, 1 * 256 + R_ROWS * 10 - 1
@@ -170,7 +170,7 @@ pg_format:
     call    fill
 fm_values:
     ld      de, LIST_Y * 256 + VALUES
-    ld      c, COL_LIME
+    ld      c, COL_GREEN
     ld      a, (target)
     ld      hl, drives
     call    fm_value
@@ -183,7 +183,7 @@ fm_values:
     ld      a, (verify)
     ld      hl, on_off
     call    fm_value
-    ld      c, COL_G5
+    ld      c, COL_GREY
     ld      d, LIST_Y + 40
     ld      a, (format_size)
     ld      b, a
@@ -195,7 +195,7 @@ fm_values:
     ld      b, FACTS
     call    fm_texts
 fm_mark:                        ; a line under the chosen row
-    ld      a, COL_BLUE
+    ld      a, COL_GREEN
 fm_line:
     push    af
     ld      a, (row)
@@ -243,10 +243,6 @@ format_keys:
     defw    fm_go
     defb    KEY_BRYT
     defw    fm_leave
-    defb    KEY_C
-    defw    key_colours
-    defb    KEY_D
-    defw    key_dark
     defb    255
     defw    0
 

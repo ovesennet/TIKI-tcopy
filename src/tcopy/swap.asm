@@ -1,7 +1,9 @@
-; T-COPY - tcopy/swap.asm: COPY with one drive. As many tracks as there is room for are
-; read, then the disk is changed and they are written.
+; T-COPY - tcopy/swap.asm: COPY. As many tracks as there is room for are read, and then they
+; are written. With two drives this is because a drive that is not selected lets go of the
+; disk, and may stop: to change drives for each track is slow.
 ;
-; START's side 0 is written last. Until then the target has a marker there, so that it can
+; With one drive, the disk is changed instead. When main memory is full, 16 KB of the tracks
+; are moved to video RAM, where they do not show. START's side 0 is written last. Until then the target has a marker there, so that it can
 ; always be told from the source, and an unfinished copy does not start. The source is
 ; known by the sums of the sectors on two of its tracks.
 
@@ -10,17 +12,17 @@
     INCLUDE "tcopy/tcopy.inc"
     INCLUDE "plat/keys.inc"
 
-    PUBLIC  swap_copy, swap_begin, ask_disk, asked, look, all_e5, held_mask, data, msg_which, clear_page
-    PUBLIC  units, map_track, no_units, is_blank, fill_e5, add_hl_a, sum_bytes, marker
+    PUBLIC  swap_copy, swap_begin, two_copy, ask_disk, asked, look, all_e5, held_mask, data, msg_which, clear_page
+    PUBLIC  units, is_blank, fill_e5, add_hl_a, sum_bytes, marker
     EXTERN  fd_forget, fd_select, fd_protected, fd_seek, fd_read_sector, fd_read_id
     EXTERN  fd_format_track, fd_write_track, fd_verify_track, fd_use_format
     EXTERN  fd_where, fd_errors, fd_tries
-    EXTERN  format, start_track, end_track, sides, cells, say, key_colours, key_dark
-    EXTERN  use_source, use_target, drive_ready, has_data, grade, written
+    EXTERN  format, start_track, end_track, sides, cells, say
+    EXTERN  one_drive, use_source, use_target, drive_ready, has_data, grade, written
     EXTERN  ask, wait_key, key_yes, key_break
     EXTERN  src_format, big, good, cell_ptr
     EXTERN  dir_tracks, one_read, one_write, set_cell, poll, show_place, clock_start
-    EXTERN  __disk_data_tail, __bss_tail
+    EXTERN  __disk_data_tail, __bss_tail, hide, fetch
     EXTERN  msg_look, msg_erase, msg_put, msg_empty, msg_wrong, msg_locked, msg_bad, msg_same
     EXTERN  msg_reading, msg_writing
 
@@ -50,30 +52,11 @@ swap_copy:
     ld      (mk_id), hl
     ld      a, r
     ld      (mk_id + 2), a
-    call    find_slots
-    ld      a, (start_track)
-    ld      b, a
-    ld      d, a
-    ld      e, 0
+    call    marker_place
     call    next_place
-    ld      (read_at), de
-    ld      (write_at), de
-    ld      a, (end_track)
-    sub     b
-    inc     a
-    ld      b, a
-    ld      a, (sides)
-    dec     a
-    ld      a, b
-    jr      z, sw_count
-    add     a, a
-sw_count:
-    ld      (left), a
+    call    set_places
     xor     a
     ld      (marked), a
-    ld      h, a
-    ld      l, a
-    ld      (data), hl          ; the tracks are in slots
 sw_pass:
     call    read_pass
     ret     nz
@@ -86,6 +69,43 @@ sw_pass:
     ret     z
     call    to_source
     jr      z, sw_pass
+    ret
+
+; -----------------------------------------------------------------------------
+; two_copy: the disks are in their drives, and (format) is the target's format. A = result.
+; -----------------------------------------------------------------------------
+two_copy:
+    call    marker_place
+    call    set_places
+    xor     a
+    ld      (asked), a
+tc_pass:
+    call    read_pass
+    ret     nz
+    call    write_pass
+    ret     nz
+    ld      a, (left)
+    or      a
+    jr      nz, tc_pass
+    ret
+
+set_places:                     ; DE = the first one to be copied, of all from START to END
+    ld      (read_at), de
+    ld      (write_at), de
+    ld      hl, start_track
+    ld      a, (end_track)
+    sub     (hl)
+    inc     a
+    ld      b, a
+    ld      a, (sides)
+    dec     a
+    ld      a, b
+    jr      z, sp_one
+    add     a, a
+sp_one:
+    ld      (left), a
+    ld      hl, 0
+    ld      (data), hl          ; the tracks are in slots
     ret
 
 next_place:                     ; DE = the place after it. After the last: START's side 0
@@ -107,9 +127,11 @@ next_place:                     ; DE = the place after it. After the last: START
 ; Reads until there is no room for one more, or no more to read. A = result.
 ; -----------------------------------------------------------------------------
 read_pass:
+    call    find_slots
     xor     a
     ld      (held), a
     ld      (slot_next), a
+    ld      (hidden), a
     ld      hl, MASKS
     ld      (mask_at), hl
 rp_track:
@@ -128,17 +150,15 @@ rp_track:
 rp_used:
     call    track_slots         ; is there room, if none of it is empty?
     ld      b, a
-    ld      a, (slot_next)
-    ld      c, a
-    ld      a, (slot_count)
-    sub     c
-    cp      b
+    call    make_room
     jr      nc, rp_room
-    xor     a
+    xor     a                   ; no: it is time to write them
     ret
 rp_room:
+    call    track_slots
+    ld      b, a
+    ld      a, (slot_next)
     ld      hl, SLOTS
-    ld      a, c
     call    add_hl_a
     ld      de, units
     ld      c, b
@@ -167,6 +187,9 @@ rp_lost:                        ; taken out: ask for it, and read the track agai
     jp      z, rp_track
     cp      FE_READY
     jr      nz, rp_end
+    call    one_drive
+    ld      a, FE_READY
+    jr      nz, rp_end
     ld      de, (read_at)
     ld      c, ' '
     call    set_cell
@@ -174,6 +197,64 @@ rp_lost:                        ; taken out: ask for it, and read the track agai
     call    ts_ask
     jp      z, rp_track
 rp_end:
+    or      a
+    ret
+
+; make_room: B free slots. If there are fewer, what was read last is hidden in video RAM, and
+; its slots come after the others as free ones. Carry = there is no room there either, or
+; there are two drives: to change them sooner takes less time than to hide it.
+;
+; The first to be hidden are far enough from the start that there are always free slots again
+; when they are written: see wp_hidden.
+make_room:
+    ld      hl, slot_next
+    ld      a, (slot_count)
+    sub     (hl)
+    cp      b
+    ret     nc
+    ld      c, a                ; B = how many
+    call    one_drive
+    scf
+    ret     nz
+    ld      hl, slot_next
+    ld      a, b
+    sub     c
+    ld      b, a
+    ld      a, (hidden)
+    add     a, b
+    cp      HIDE_MOST + 1
+    ccf
+    ret     c
+    sub     b
+    jr      nz, mr_slot
+    ld      a, (hl)             ; the first time: the last ones that are in use
+    sub     b
+    ld      (hide_at), a
+mr_slot:
+    push    bc
+    ld      hl, hide_at
+    ld      a, (hl)
+    inc     (hl)
+    ld      hl, SLOTS
+    call    add_hl_a
+    ld      d, (hl)             ; its page
+    ld      a, (hidden)
+    inc     a
+    ld      (hidden), a
+    add     a, HIDE_AT - 1
+    ld      (hl), a
+    push    af
+    ld      hl, slot_count
+    ld      a, (hl)
+    inc     (hl)
+    ld      hl, SLOTS
+    call    add_hl_a
+    ld      (hl), d
+    pop     af
+    ld      h, d
+    call    hide
+    pop     bc
+    djnz    mr_slot
     or      a
     ret
 
@@ -303,6 +384,8 @@ wp_unit:
     ld      a, (hl)
     inc     hl
     inc     c
+    cp      HIDE_AT
+    call    nc, wp_hidden
 wp_put:
     ld      (ix + 0), a
     inc     ix
@@ -332,7 +415,11 @@ wp_put:
     ld      (write_at), de
     jp      wp_track
 wp_lost:                        ; taken out, or protected: ask for it, and write the track
-    cp      FE_AGAIN            ; again
+    ld      b, a                ; again
+    call    one_drive
+    ld      a, b
+    jr      nz, wp_end
+    cp      FE_AGAIN
     jr      z, wp_cell
     cp      FE_WPROT + 1
     jr      nc, wp_end
@@ -359,6 +446,23 @@ wp_ask:
     jp      z, wp_track
 wp_end:
     or      a
+    ret
+
+wp_hidden:                      ; the B'th last sector is in video RAM: A = the slot that it is
+    push    hl                  ; put in. They are the first ones: what they held is on the
+    push    de                  ; target already
+    push    bc
+    ld      hl, SLOTS - 1
+    ld      c, b
+    ld      b, 0
+    add     hl, bc
+    ld      d, (hl)
+    push    de
+    call    fetch
+    pop     af
+    pop     bc
+    pop     de
+    pop     hl
     ret
 
 was_asked:                      ; NZ = there has been a question since the disk was checked
@@ -443,11 +547,6 @@ add_hl_a:
     inc     h
     ret
 
-no_units:                       ; a track without anything on it, for one_write
-    ld      hl, 0
-    ld      (data), hl
-    ld      (held_mask), hl
-    call    page_units
 map_track:                      ; units, for the driver: where each sector is
     ld      hl, units
     ld      de, fd_where
@@ -952,10 +1051,6 @@ swap_keys:
     defw    key_yes
     defb    KEY_BRYT
     defw    key_break
-    defb    KEY_C
-    defw    key_colours
-    defb    KEY_D
-    defw    key_dark
     defb    255
     defw    0
 
@@ -987,6 +1082,8 @@ asked:      defs 1
 slot_count: defs 1
 slot_next:  defs 1
 slot_after: defs 1              ; ... when the track that is written is done
+hidden:     defs 1              ; slots that are in video RAM
+hide_at:    defs 1              ; the next one to go there
 mask_at:    defs 2
 held_mask:  defs 2              ; of the track that is written: 0 = all of it is empty
 units:      defs 10             ; the high bytes of the current track's slots

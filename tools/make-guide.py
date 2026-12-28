@@ -8,7 +8,7 @@ CSS = """@page { size: A4; margin: 17mm 18mm }
 body { font: 10pt/1.4 "Segoe UI", Arial, sans-serif; color: #1c1c28; margin: 0 }
 h1 { font-size: 25pt; margin: 0 0 2mm } h2 { font-size: 14.5pt; margin: 5mm 0 1.5mm; color: #0a2c8c; break-after: avoid }
 p, ul, ol { margin: 0 0 2.5mm } ul, ol { padding-left: 6mm } li { margin-bottom: 1mm }
-table { break-inside: avoid; border-collapse: collapse; width: 100%; margin: 0 0 3mm } tr { break-inside: avoid }
+p:has(+ table) { break-after: avoid } table { break-inside: avoid; border-collapse: collapse; width: 100%; margin: 0 0 3mm } tr { break-inside: avoid }
 th { text-align: left; border-bottom: .5mm solid #0a2c8c; padding: 1mm 2mm } td { border-bottom: .2mm solid #c4c4d4; padding: 1mm 2mm; vertical-align: top }
 code { font: bold 8.5pt Consolas, monospace; background: #f1f1f6; border: .2mm solid #a0a0b4; border-radius: .8mm; padding: 0 1.2mm; white-space: nowrap }
 img { width: 95mm; display: block; margin: 0 0 3mm }"""

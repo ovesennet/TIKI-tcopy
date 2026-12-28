@@ -1,22 +1,20 @@
-"""make-gfx.py - makes build/gfx/*.bin and look.asm from the design in screen.py:
-for each colour mode the picture and the lamps and disks (packed), the palette, the
-colours and all texts that never change, with their places."""
+"""make-gfx.py - makes build/gfx/*.bin and look.asm from the design in screen.py: the picture
+and the lamps and disks (packed), the palette, the colours and all texts that never change,
+with their places."""
 import os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import screen as S
 
 OUT = os.path.join(S.ROOT, "build", "gfx")
 Z88DK = os.getenv("Z88DK_BIN", r"C:\z88dk\bin")
-NAMES = list(S.P16); assert len(NAMES) == 16
-PAL4 = list(S.P4)
+NAMES = list(S.COLOURS); assert len(NAMES) == 4
 
 
 def vram(s, bx=0, y=0, bw=128, h=256):
     """A part of the layout as it is in video RAM: the leftmost pixel in the low bits."""
     bx += S.LEFT
-    bits = 8 // s.pp
-    look = {S.rgb(v): i for i, v in reversed(list(enumerate((S.P16 if s.c == 16 else S.P4).values())))}
-    return bytes(sum(look[s.px[x * s.pp + i, j]] << i * bits for i in range(s.pp)) for j in range(y, y + h) for x in range(bx, bx + bw))
+    look = {S.rgb(v): i for i, v in enumerate(S.COLOURS.values())}
+    return bytes(sum(look[s.px[x * s.pp + i, j]] << i * 4 for i in range(s.pp)) for j in range(y, y + h) for x in range(bx, bx + bw))
 
 
 def pack(data, name):
@@ -57,62 +55,37 @@ def unpack(p):
         copy(2 if low & 1 else 1 + number(2 + bit())); plain = False
 
 
-def colour(c, name):
-    """A colour as four bytes, for the lines 0-3, 4-7 and so on."""
-    if c == 16: return bytes([NAMES.index(name) * 0x11] * 4)
-    s = S.Screen(c); s.rect(0, 0, 1, 4, name)
-    return vram(s, 0, 0, 1, 4)
+def texts(draw):
+    """Asm lines for the texts a function draws: line, byte, pixel, colour, text."""
+    s = S.Screen(draws=False); draw(s)
+    return [f'    defb {y}, {b}, {p}, COL_{col.upper()}, "{t}", 0' for y, b, p, col, t in s.log] + ["    defb 255"]
 
 
-def thin_line(c):
-    """The same for one more colour, COL_LINE: only the first pixel is blue."""
-    s = S.Screen(c); s.rect(0, 0, 1 / s.pp, 4, "blue")
-    return vram(s, 0, 0, 1, 4)
-
-
-def texts(c, draw):
-    """Asm lines for the texts a function draws: line, byte, pixel, colour (+128 = wide), text."""
-    s = S.Screen(c, draws=False); draw(s)
-    return [f'    defb {y}, {b}, {p}, {NAMES.index('g5' if col == 'grey' else col) + 128 * wide}, "{t}", 0' for y, b, p, col, wide, t in s.log] + ["    defb 255"]
-
-
-def place(c, draw):
-    s = S.Screen(c, draws=False); draw(s); _, b, p, *_ = s.log[-1]
-    return f"{b}, {p}"
+def place(name, draw):
+    """Equates for the byte and the pixel where a text goes."""
+    s = S.Screen(draws=False); draw(s); _, b, p, *_ = s.log[-1]
+    return [f"{name} equ {b}", f"{name}_DOT equ {p}"]
 
 
 os.makedirs(OUT, exist_ok=True)
-asm = ["; Made by tools/make-gfx.py from tools/screen.py.", "    PUBLIC look16, look4, dark16, " + ", ".join("COL_" + n.upper() for n in NAMES + ["LINE"]), "    SECTION data"]
-asm += [f"COL_{n.upper()} equ {i}" for i, n in enumerate(NAMES + ["LINE"])]
-asm += ["dark16:", "    defb " + ", ".join(str(S.DARK[n]) for n in NAMES)]
-for c in (16, 4):
-    s = S.Screen(c); S.picture(s)
-    pic = pack(vram(s, -S.LEFT), f"pic{c}")
-    parts = []
-    for on, v in ((0, 0), (1, 0), (1, 1)): s = S.Screen(c); S.bulb(s, 0, 0, on, v); parts.append(vram(s, 0, 0, 5, 13))
-    for on in (0, 1):               # on their own line: the dither goes by the screen's lines
-        s = S.Screen(c); S.disk(s, 0, S.DISK_Y, None, on); parts.append(vram(s, 0, S.DISK_Y, S.DISK_W, S.DISK_H))
-    parts = [pack(p, f"spr{c}_{i}") for i, p in enumerate(parts)]
-    pal = [S.P16[n] for n in NAMES] if c == 16 else list(S.P4.values()) * 4
-    L = f"_{c}"
-    pp = S.Screen(c).pp
-    first = (15 if c == 16 else 3)
-    line = colour(c, "g4" if c == 16 else "grey")[0]
-    asm += [f"look{c}:                         ; as LK_ in tcopy.inc",
-            f"    defb {0x30 if c == 16 else 0x20}, {pp}, {int(c == 4)}, {line}, {line & first}, {255 ^ first}",
-            f"    defb " + place(c, lambda s: s.text(S.CELL_TEXT[c], 0, "0", "g5")) + ", " + place(c, lambda s: S.disk(s, 0, 0, "A:"))
-            + ", " + place(c, lambda s: s.text(48 + s.width("TIME "), 0, "0", "g5")) + f", COL_{'BLACK' if c == 16 else 'G5'}",
-            f"    defw expand{L}, colours{L}, palette{L}, picture{L}, sprites{L}, labels{L}",
-            f"    defw upper{L}, lower{L}, single{L}, rows0{L}, rows1{L}, heads{L}",
-            f"palette{L}:", "    defb " + ", ".join(map(str, pal)),
-            f"colours{L}:"] + ["    defb " + ", ".join(map(str, x)) for x in [colour(c, n) for n in NAMES] + [thin_line(c)]]
-    bits = 8 // pp                  # the pixels of a byte -> its bits
-    asm += [f"expand{L}:", "    defb " + ", ".join(str(sum((2 ** bits - 1) << i * bits for i in range(pp) if v >> (pp - 1 - i) & 1)) for v in range(2 ** pp)),
-            f"picture{L}:", f'    BINARY "../build/gfx/pic{c}.bin"', f"sprites{L}:", "    defw " + ", ".join(f"spr{L}_{i}" for i in range(5))]
-    for i in range(5): asm += [f"spr{L}_{i}:", f'    BINARY "../build/gfx/spr{c}_{i}.bin"']
-    for name, f in (("labels", S.labels), ("upper", lambda s: S.grid_texts(s, 0, "UPPER SIDE", 4)), ("lower", lambda s: S.grid_texts(s, 1, "LOWER SIDE", 4)),
-                    ("single", lambda s: (S.grid_texts(s, 0, "SINGLE SIDE", 4), S.legend(s))),
-                    ("rows0", lambda s: S.grid_rows(s, 0, range(4, 8))), ("rows1", lambda s: S.grid_rows(s, 1, range(4, 8))), ("heads", S.list_heads)):
-        asm += [f"{name}{L}:"] + texts(c, f)
-    print(f"{c} colours: picture {len(pic)} bytes, lamps and disks {sum(map(len, parts))}")
+s = S.Screen(); S.picture(s); pic = pack(vram(s, -S.LEFT), "picture")
+parts = []
+for on, v in ((0, 0), (1, 0), (1, 1)): s = S.Screen(); S.bulb(s, 0, 0, on, v); parts.append(vram(s, 0, 0, 5, 13))
+for on in (0, 1):                   # on their own line: the shades go by the screen's lines
+    s = S.Screen(); S.disk(s, 0, S.DISK_Y, None, on); parts.append(vram(s, 0, S.DISK_Y, S.DISK_W, S.DISK_H))
+parts = [pack(p, f"sprite{i}") for i, p in enumerate(parts)]
+places = place("AT_CELL", lambda s: s.text(S.CELL_TEXT, 0, "0", "grey")) + place("AT_NAME", lambda s: S.disk(s, 0, 0, "A:")) + place("AT_TIME", lambda s: s.text(48 + s.width("TIME "), 0, "0", "grey"))
+lists = (("labels", S.labels), ("upper", lambda s: S.grid_texts(s, 0, "UPPER SIDE", 4)), ("lower", lambda s: S.grid_texts(s, 1, "LOWER SIDE", 4)),
+         ("single", lambda s: (S.grid_texts(s, 0, "SINGLE SIDE", 4), S.legend(s))),
+         ("rows0", lambda s: S.grid_rows(s, 0, range(4, 8))), ("rows1", lambda s: S.grid_rows(s, 1, range(4, 8))), ("heads", S.list_heads))
+# A colour is a byte in video RAM with two pixels of it. COL_LINE has only the first one.
+colours = [(f"COL_{n.upper()}", i * 0x11) for i, n in enumerate(NAMES)] + [("COL_LINE", NAMES.index("grey"))]
+asm = ["; Made by tools/make-gfx.py from tools/screen.py.", "    PUBLIC palette4, picture, sprites, " + ", ".join(n for n, _ in lists),
+       "    PUBLIC " + ", ".join(n for n, _ in colours), "    PUBLIC " + ", ".join(p.split()[0] for p in places)]
+asm += [f"{n} equ {v}" for n, v in colours] + places
+asm += ["    SECTION data", "palette4:", "    defb " + ", ".join(map(str, S.COLOURS.values())), "picture:", '    BINARY "../build/gfx/picture.bin"',
+        "sprites:", "    defw " + ", ".join(f"sprite{i}" for i in range(5))]
+for i in range(5): asm += [f"sprite{i}:", f'    BINARY "../build/gfx/sprite{i}.bin"']
+for name, f in lists: asm += [f"{name}:"] + texts(f)
+print(f"picture {len(pic)} bytes, lamps and disks {sum(map(len, parts))}")
 open(os.path.join(OUT, "look.asm"), "w").write("\n".join(asm) + "\n")

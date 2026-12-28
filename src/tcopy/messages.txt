@@ -1,183 +1,135 @@
-; The texts in the status line: name and colour, the text for 16 colours (38 letters at most), and
-; the one for 4 (76). In them {source}, {target} and {drive} are a drive's letter, {track} and {side}
-; the place at work, {which} SOURCE or TARGET, {error} the number of an error. See scr_status.
+; The texts in the status line: name and colour, and the text, 38 letters at most. In them
+; {source}, {target} and {drive} are a drive's letter, {track} and {side} the place at work, {which}
+; SOURCE or TARGET, {error} the number of an error. See scr_status.
 
-msg_ready g5
+msg_ready grey
 ARROWS: CHOOSE+CHANGE  G: GO  Q: QUIT
-LEFT/RIGHT = CHOOSE   UP/DOWN = CHANGE   C = COLOURS   Q = QUIT
 
-msg_more g5
-L = MORE OF THE LIST
+msg_more grey
 L = MORE OF THE LIST
 
-msg_last g5
+msg_last grey
 L = BACK TO THE GRID
-THAT IS ALL.   L = BACK TO THE GRID
 
-msg_info g5
+msg_info grey
 I = LOOK AGAIN  BRYT = BACK
-I = LOOK AGAIN   BRYT = BACK TO THE GRID
 
-msg_help g5
+msg_help grey
 H = NEXT PAGE  BRYT = BACK
-H = NEXT PAGE   BRYT = BACK TO THE GRID
 
-msg_look g5
-LOOKING AT THE DISK IN {drive}:
+msg_look grey
 LOOKING AT THE DISK IN {drive}:
 
-msg_copying lime
-{source}: > {target}:  COPYING {track} {side}
-{source}: > {target}:   COPYING TRACK {track}, {side} SIDE.   BRYT = STOP
-
-msg_formatting lime
+msg_formatting green
 {target}:  FORMATTING {track} {side}
-{target}:   FORMATTING TRACK {track}, {side} SIDE.   BRYT = STOP
 
-msg_checking lime
+msg_checking green
 {source}:  CHECKING {track} {side}
-{source}:   CHECKING TRACK {track}, {side} SIDE.   BRYT = STOP
 
-msg_erase yellow
+msg_erase grey
 {drive}: IS NOT EMPTY. ERASE IT?  Y / N
-THE DISK IN {drive}: IS NOT EMPTY. ERASE WHAT IS ON IT?   Y = YES   N = NO
 
-msg_choice yellow
+msg_choice grey
 {drive}: ERROR {error} IN {track}. R=RETRY S=SKIP A=ALL
-ERROR {error} ON {drive}:, TRACK {track}, {side} SIDE.   R = RETRY   S = SKIP   A = SKIP ALL
 
-msg_done g5
+msg_done grey
 DONE. NO ERRORS.
-DONE. NO ERRORS.   R = REPEAT
 
-msg_part g5
+msg_part grey
 THIS PART IS DONE. NO ERRORS.
-THIS PART OF THE DISK IS DONE. NO ERRORS.   R = REPEAT
 
-msg_spaced g5
+msg_spaced grey
 DONE. 40-TRACK DISK IN 80-TRACK DRIVE
-DONE. NO ERRORS, BUT A 40-TRACK DRIVE MAY NOT READ A DISK WRITTEN HERE
 
 msg_errors red
 DONE, WITH ERRORS. L = LIST THEM
-DONE, BUT THE TRACKS WITH RED NUMBERS HAVE ERRORS.   L = LIST THEM
 
-msg_which_drive yellow
+msg_which_drive grey
 FORMAT THE DISK IN WHICH DRIVE?  A / B
-FORMAT THE DISK IN WHICH DRIVE?   A / B   BRYT = BACK
 
-msg_options g5
+msg_options grey
 G: FORMAT  BRYT: BACK
-G = FORMAT   BRYT = BACK
 
-msg_again yellow
+msg_again grey
 DONE. NO ERRORS. REPEAT?  Y / N
-DONE. NO ERRORS. REPEAT WITH ANOTHER DISK IN {drive}:?   Y = YES   N = NO
 
 msg_again_bad red
 DONE, WITH ERRORS. REPEAT?  Y / N
-DONE, WITH ERRORS. REPEAT WITH ANOTHER DISK IN {drive}:?   Y = YES   N = NO
 
-msg_stopped g5
+msg_stopped grey
 STOPPED.
-STOPPED.   R = REPEAT
 
-msg_unfinished g5
+msg_unfinished grey
 STOPPED. THE DISK IN {target}: IS NOT DONE.
-STOPPED. THE DISK IN {target}: IS NOT FINISHED.   R = REPEAT
 
-msg_half g5
+msg_half grey
 STOPPED. THE TARGET IS NOT DONE.
-STOPPED. THE TARGET DISK IS NOT FINISHED, AND DOES NOT START.
 
-msg_kept g5
-STOPPED. NOTHING IS WRITTEN.
+msg_kept grey
 STOPPED. NOTHING IS WRITTEN.
 
 msg_no_disk red
 NO DISK IN {drive}: + SPACE
-NO DISK IN {drive}:, OR THE DRIVE IS NOT CLOSED. PRESS SPACE WHEN IT IS READY.
 
 msg_protected red
 {drive}: WRITE PROTECTED. CHANGE IT + SPACE
-THE DISK IN {drive}: IS WRITE PROTECTED. CHANGE IT AND PRESS SPACE.
 
 msg_blank red
 THE DISK IN {drive}: IS NOT FORMATTED
-THE DISK IN {drive}: IS NOT FORMATTED, OR TRACK 0 CANNOT BE READ.
 
 msg_foreign red
 NOT A TIKI FORMAT IN {drive}:
-THE DISK IN {drive}: IS NOT IN ONE OF THE TIKI'S FORMATS.
 
 msg_unreadable red
 CANNOT READ THE DISK IN {drive}:
-CANNOT FIND OUT THE FORMAT OF THE DISK IN {drive}: TRACK 0 OR 2 IS BAD.
 
 msg_no_answer red
 DRIVE {drive}: DOES NOT ANSWER
-DRIVE {drive}: DOES NOT ANSWER.
 
 msg_range red
 START IS PAST THE LAST TRACK
-START IS PAST THE LAST TRACK.
 
 msg_no_system red
 NO SYSTEM ON A: CHANGE IT, THEN Q
-THE DISK IN A: CANNOT START THE TIKI. PUT IN ONE THAT CAN, AND PRESS Q.
 
 msg_one_head red
 DRIVE {drive}: HAS ONLY ONE SIDE
-DRIVE {drive}: HAS ONLY ONE SIDE. IT CANNOT WRITE THIS DISK.
 
 msg_forty red
 DRIVE {drive}: HAS ONLY 40 TRACKS
-DRIVE {drive}: HAS ONLY 40 TRACKS. AN 800 KB DISK NEEDS 80.
 
-msg_no_start g5
+msg_no_start grey
 DONE. THE NEW DISK DOES NOT START
-DONE. NO ERRORS, BUT THE TIKI CANNOT START FROM THE NEW DISK.
 
 msg_small red
 TARGET IS SMALLER THAN THE SOURCE
-THE TARGET SIZE IS SMALLER THAN THE DISK IN {drive}:
 
 msg_no_dir red
 NO GOOD DIRECTORY IN {drive}:. USE COPY+SAME
-THE DISK IN {drive}: HAS NO GOOD DIRECTORY. USE COPY WITH TARGET SAME.
 
 msg_no_fit red
 TOO MANY FILES FOR THAT SIZE
-THERE ARE TOO MANY FILES FOR THE DIRECTORY OF THAT SIZE.
 
-msg_put yellow
+msg_put grey
 PUT {which} DISK IN {drive}: + SPACE
-PUT THE {which} DISK IN DRIVE {drive}: AND PRESS SPACE.   BRYT = STOP
 
 msg_empty red
 NO DISK. PUT {which} IN {drive}: + SPACE
-NO DISK. PUT THE {which} DISK IN DRIVE {drive}: AND PRESS SPACE.
 
 msg_wrong red
 WRONG DISK. PUT {which} IN {drive}: + SPACE
-THAT IS NOT THE {which}. PUT IT IN DRIVE {drive}: AND PRESS SPACE.
 
 msg_locked red
 WRITE PROTECTED. {which} IN {drive}: + SPACE
-WRITE PROTECTED. PUT THE {which} DISK IN DRIVE {drive}: AND PRESS SPACE.
 
 msg_bad red
 BAD DISK. ANOTHER {which} IN {drive}: + SPACE
-THE FIRST TRACK IS BAD. PUT ANOTHER {which} IN DRIVE {drive}: AND PRESS SPACE.
 
 msg_same red
 SAME AS THE SOURCE. ERASE IT?  Y / N
-THIS IS THE SOURCE, OR A COPY OF IT. ERASE IT?   Y = YES   N = NO
 
-msg_reading lime
+msg_reading green
 {source}:  READING {track} {side}
-{source}:   READING TRACK {track}, {side} SIDE.   BRYT = STOP
 
-msg_writing lime
+msg_writing green
 {target}:  WRITING {track} {side}
-{target}:   WRITING TRACK {track}, {side} SIDE.   BRYT = STOP

@@ -6,8 +6,8 @@
     INCLUDE "tcopy/tcopy.inc"
 
     PUBLIC  key_help, key_info, key_back, scr_page, expand, put_number, pg_draw, pg_text
-    EXTERN  text_pairs, pages, insert, nth_text, print_at, lk_wide, COL_G5, COL_WHITE
-    EXTERN  list_at, show_page, message, msg_help, msg_info, msg_look, say, colours, stopped
+    EXTERN  text_pairs, pages, insert, nth_text, print_at, COL_GREY
+    EXTERN  list_at, show_page, message, msg_help, msg_info, msg_look, say, stopped
     EXTERN  src, use_source, take_drives, drive_ready, qu_sector, look, marker, names, msg_drive
     EXTERN  fd_exit, fd_protected, fd_detect, fd_found
     EXTERN  read_directory, entry_kind, next_entry, block_counts, chunk_mask, dir_chunks, src_format
@@ -108,23 +108,19 @@ pn_put:
     ret
 
 ; -----------------------------------------------------------------------------
-; The keys. H goes round the pages, two at a time in 4 colours. I looks at the disks in both
-; drives, each time it is pressed. BRYT brings the grids back.
+; The keys. H goes round the pages. I looks at the disks in both drives, each time it is
+; pressed. BRYT brings the grids back.
 ; -----------------------------------------------------------------------------
 key_help:
     ld      hl, list_at
     ld      a, (hl)
     sub     HELP_AT
-    cp      HELP_PAGES
-    jr      nc, kh_first
-    ld      a, (colours)
-    or      (hl)
     inc     a
-    cp      HELP_AT + HELP_PAGES
-    jr      c, kh_show
-kh_first:
-    ld      a, HELP_AT
+    cp      HELP_PAGES
+    jr      c, kh_show          ; (all that is not a page is more)
+    xor     a
 kh_show:
+    add     a, HELP_AT
     ld      hl, msg_help
     jp      show_page
 
@@ -333,18 +329,6 @@ scr_page:
     sub     HELP_AT
     cp      HELP_PAGES
     jr      nc, pg_info
-    ld      c, a
-    ld      a, (lk_wide)
-    or      a
-    ld      a, c
-    jr      z, pg_draw
-    and     HELP_PAGES - 2      ; the right one first
-    push    af
-    inc     a
-    ld      e, 77
-    call    pg_draw
-    pop     af
-    ld      e, 33
 pg_draw:                        ; page A at byte E
     add     a, a
     ld      hl, pages
@@ -357,7 +341,7 @@ pg_draw:                        ; page A at byte E
     ld      (word_colour), a
     inc     hl
     ld      d, 98
-    ld      c, COL_WHITE
+    ld      c, COL_GREY
     call    pg_text
     ld      d, LIST_Y
     ld      b, ROWS
@@ -366,15 +350,10 @@ pg_row:
     ld      c, a
     call    pg_text
     push    de
-    ld      a, (lk_wide)
-    or      a
     ld      a, 21
-    jr      z, pg_there
-    ld      a, 11
-pg_there:
     add     a, e
     ld      e, a
-    ld      c, COL_G5
+    ld      c, COL_GREY
     call    pg_text
     pop     de
     ld      a, d
@@ -536,7 +515,7 @@ pg_put:                         ; the text HL in the column, and one row on
     ld      d, a
     add     a, ROW
     ld      (row), a
-    ld      c, COL_G5
+    ld      c, COL_GREY
     xor     a
     jp      print_at
 

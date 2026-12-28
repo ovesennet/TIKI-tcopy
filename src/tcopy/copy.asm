@@ -1,6 +1,7 @@
-; T-COPY - tcopy/copy.asm: the work on the disks: COPY, FORMAT and CHECK, a track at a
-; time. swap.asm has what is different with one drive. This and the disk driver stay in the
-; memory that video RAM covers: the parts that draw map it only while they are called.
+; T-COPY - tcopy/copy.asm: the work on the disks: COPY, FORMAT and CHECK. swap.asm has the
+; order the tracks are copied in, and what is different with one drive. This and the disk
+; driver stay in the memory that video RAM covers: the parts that draw map it only while they
+; are called.
 
     INCLUDE "tiki.inc"
     INCLUDE "disk/disk.inc"
@@ -11,10 +12,10 @@
     PUBLIC  one_read, one_write, show_place, set_cell, poll, format, grade, written
     PUBLIC  dir_tracks, error_no, good, src, take_drives, names, qu_sector
     PUBLIC  place, there, read_there, set_range, is_hopeless
-    PUBLIC  run, run_ended, finished, end_hand
-    EXTERN  swap_begin, swap_copy, ask_disk, asked, look, all_e5, held_mask, data
-    EXTERN  clear_page, fill_e5, map_track, units, is_blank, no_units
-    EXTERN  files_used, files_big, big_read, src_format, big, boots, buffer_units
+    PUBLIC  run, run_ended, finished, end_hand, one_drive
+    EXTERN  swap_begin, swap_copy, two_copy, ask_disk, asked, look, all_e5, held_mask, data
+    EXTERN  clear_page, fill_e5
+    EXTERN  files_used, files_big, big_read, src_format, big, boots
     EXTERN  vid_shutdown, key_flush, cells
     EXTERN  fd_init, fd_exit, fd_stop, fd_forget, fd_select, fd_protected, fd_measure, fd_detect
     EXTERN  fd_two_sides, fd_use_format, fd_found, fd_grade, fd_fill_missing
@@ -23,10 +24,10 @@
     EXTERN  mode, start_track, end_track, sides, verify, copy_size, format_size
     EXTERN  source, target, disk_text, minutes, seconds, errors
     EXTERN  message, msg_track, msg_side, msg_drive, stopped
-    EXTERN  uses_source, uses_target, no_results, keys, say, key_stop, key_colours, key_dark
+    EXTERN  uses_source, uses_target, no_results, keys, say, key_stop
     EXTERN  scr_value, scr_grids, scr_cell, scr_disk, scr_time, scr_errors, cell_ptr
     EXTERN  key_watch, clock_start, clock_stop, clock_go, clock, clock_runs, tick_ms
-    EXTERN  msg_blank, msg_checking, msg_choice, msg_copying, msg_done, msg_erase, msg_errors
+    EXTERN  msg_blank, msg_checking, msg_choice, msg_done, msg_erase, msg_errors
     EXTERN  msg_foreign, msg_formatting, msg_forty, msg_half, msg_kept, msg_look, msg_no_answer
     EXTERN  msg_no_dir, msg_no_disk, msg_no_fit, msg_no_start, msg_no_system, msg_one_head, msg_part
     EXTERN  msg_protected, msg_range, msg_small, msg_spaced, msg_stopped, msg_unfinished, msg_unreadable
@@ -154,6 +155,15 @@ wk_target:
 wk_start:
     call    clear_page
     call    clock_start
+    ld      a, (mode)
+    cp      M_USED + 1
+    jr      nc, wk_tracks
+    call    two_copy
+    jr      z, wk_done
+    jr      wk_gave_up
+wk_tracks:
+    ld      hl, BUFFER
+    ld      (data), hl
     ld      a, (start_track)
     ld      d, a
 wk_track:
@@ -206,8 +216,10 @@ wk_range:
     ret
 wk_gave_up:                     ; the cell shows nothing, as it is not done
     push    af
+    ld      de, (place)
     ld      c, ' '
     call    set_cell
+    call    not_done
     pop     af
 
 ; Result A ends the work: HL = the message. But if there is no disk, or it is protected,
@@ -548,46 +560,24 @@ dn_show:
     jp      scr_disk
 
 ; -----------------------------------------------------------------------------
-; one_track: track D, side E: read, format, write, verify, as the mode wants. The cell
-; gets its digit. A track with errors is copied as well as it goes. NZ = give up:
+; one_track: track D, side E, for FORMAT and CHECK. The cell gets its digit. NZ = give up:
 ; A = why. IX = the medium that was last in use.
 ; -----------------------------------------------------------------------------
 one_track:
     ld      a, (mode)           ; one text for all of it: to draw more takes so long that
-    ld      hl, msg_copying     ; the disk makes a turn more. The cell tells the rest
-    cp      M_USED + 1
-    jr      c, ot_say
-    ld      hl, msg_checking
+    ld      hl, msg_checking    ; the disk makes a turn more. The cell tells the rest
     cp      M_CHECK
     jr      z, ot_say
     ld      hl, msg_formatting
 ot_say:
     call    show_place
-    ld      hl, BUFFER
-    ld      (data), hl
-    ld      de, (place)
-    call    is_blank
-    jr      z, ot_blank
+    ld      a, '0'
+    ld      (good), a
     call    uses_source
     jr      z, one_write
-    ld      a, (big)            ; its parts are read one by one
-    or      a
-    jr      z, ot_read
-    ld      (held_mask), a
-    ld      h, 0
-    ld      (data), hl
-    call    buffer_units
-ot_read:
     call    one_read
     ret     nz
-    call    uses_target
-    jp      z, ot_end
-    ld      a, (big)
-    or      a
-    call    nz, map_track
-    jr      one_write
-ot_blank:                       ; nothing on the source belongs there: format only
-    call    no_units
+    jp      ot_end
 
 one_write:                      ; formats, writes, verifies (place), for which grade is set
     ld      a, ROUNDS
@@ -752,10 +742,14 @@ trouble:
     call    set_cell
     ld      hl, (message)
     push    hl
+    call    one_drive
+    jr      nz, tb_ask
+    ld      a, 1
+    ld      (asked), a
+tb_ask:
     ld      hl, msg_choice
     ld      de, choice_keys
     ld      a, 3
-    ld      (asked), a
     call    wait_key
     pop     hl
     push    af
@@ -881,10 +875,6 @@ HOPELESS    equ 6
 run_keys:
     defb    KEY_BRYT
     defw    key_stop
-    defb    KEY_C
-    defw    key_colours
-    defb    KEY_D
-    defw    key_dark
     defb    255
     defw    0
 ask_keys:
@@ -894,10 +884,6 @@ ask_keys:
     defw    key_no
     defb    KEY_BRYT
     defw    key_break
-    defb    KEY_C
-    defw    key_colours
-    defb    KEY_D
-    defw    key_dark
     defb    255
     defw    0
 
@@ -910,13 +896,10 @@ choice_keys:
     defw    key_all
     defb    KEY_BRYT
     defw    key_break
-    defb    KEY_C
-    defw    key_colours
-    defb    KEY_D
-    defw    key_dark
     defb    255
     defw    0
 
+    SECTION data
 reasons:                        ; result, message; the last is for all others
     defb    FE_NOSEC
     defw    msg_blank

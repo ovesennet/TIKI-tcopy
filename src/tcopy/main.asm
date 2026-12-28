@@ -1,19 +1,18 @@
 ; T-COPY - tcopy/main.asm: start, the state of the menu, and the keys.
-;
-; TCOPY starts in 16 colours, TCOPY 4 in 4. The work on the disks is in copy.asm.
+; The work on the disks is in copy.asm.
 
     INCLUDE "tiki.inc"
     INCLUDE "tcopy/tcopy.inc"
     INCLUDE "plat/keys.inc"
 
-    PUBLIC  colours, dark, mode, start_track, end_track, sides, verify, copy_size, format_size
+    PUBLIC  mode, start_track, end_track, sides, verify, copy_size, format_size
     PUBLIC  source, target, field, cells, disk_text, minutes, seconds, errors
     PUBLIC  message, msg_track, msg_side, msg_drive, stopped
     PUBLIC  uses_source, uses_target, grid_rows
-    PUBLIC  no_results, keys, say, key_stop, key_colours, key_dark
+    PUBLIC  no_results, keys, say, key_stop
     PUBLIC  t_redraw, t_ready, list_at, list_next, show_page
     PUBLIC  set_mode, change_field, key_target
-    EXTERN  vid_init, vid_palette
+    EXTERN  vid_init
     EXTERN  key_event, key_forget
     EXTERN  key_go, key_quit, end_hand, side_hand, clock_measure
     EXTERN  scr_all, scr_value, scr_underline, scr_drives, scr_grids
@@ -54,19 +53,12 @@ start:
     ld      bc, __bss_tail - __bss_head - 1
     ld      (hl), 0
     ldir
-    ld      a, ($005D)          ; the first word after TCOPY
     ld      hl, __disk_bss_head
     ld      b, __disk_bss_size
 sa_clear:
     ld      (hl), 0
     inc     hl
     djnz    sa_clear
-    cp      '4'
-    ld      a, 0
-    jr      nz, sa_colours
-    inc     a
-sa_colours:
-    ld      (colours), a
     call    no_results
     call    vid_init
     call    clock_measure
@@ -252,18 +244,6 @@ flip:
     ld      (hl), a
     ret
 
-key_colours:
-    ld      hl, colours
-    call    flip
-    jp      scr_all
-key_dark:                       ; only in 16 colours, which remember it
-    ld      a, (colours)
-    or      a
-    ret     nz
-    ld      hl, dark
-    call    flip
-    jp      vid_palette
-
 key_list:                       ; the tracks with errors, a page at a time, then the grids
     ld      a, (list_at)
     dec     a
@@ -374,10 +354,6 @@ menu_keys:
     defw    key_help
     defb    KEY_BRYT
     defw    key_back
-    defb    KEY_C
-    defw    key_colours
-    defb    KEY_D
-    defw    key_dark
     defb    KEY_Q
     defw    key_quit
     defb    255
@@ -399,8 +375,6 @@ message:    defw msg_ready
 not_read:   defb "DISK NOT READ", 0
 
     SECTION bss
-colours:    defs 1              ; 0 = 16, 1 = 4
-dark:       defs 1              ; 1 = the dark palette
 cells:      defs 2 * TRACKS     ; the upper side's, then the lower's
 errors:     defs 1
 seconds:    defs 1

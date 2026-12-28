@@ -65,7 +65,7 @@ SPACED = "DONE. 40-TRACK DISK IN 80-TRACK DRIVE"
 def cells(kb, bad={}, sides=None, tracks=None):
     n, t = flux.FORMATS[kb][:2]
     return tuple("".join(" " if s >= (sides or n) or x not in (tracks or range(t)) else str(bad.get((x, s), 0)) for x in range(80)) for s in (0, 1))
-def check(shot, kb, status, col="g5", clock=None, off=.05, errors_at=None, **want):
+def check(shot, kb, status, col="grey", clock=None, off=.05, errors_at=None, **want):
     """The state, the picture, and the clock against the emulated time."""
     v, snap = shot
     want = dict(dict(cells=cells(kb), sides=flux.FORMATS[kb][0], end_track=flux.FORMATS[kb][1] - 1, errors=0), **want) if kb else want
@@ -97,10 +97,17 @@ copier("800", 800, lambda: content(800), lambda: content(800, 3), (QD, QD), ask=
 copier("200_over_400", 200, lambda: content(200), lambda: flux.make(400, content(400, 2)), (DD, QD), spacing=2, ask=True)
 
 @test
-def copy_b_to_a():                  # the drives change places, in 4 colours, and a second copy with R
-    (x, y), f, _ = tcopy("copy_b_to_a", key("s", "t") + GO + ended() + key("r") + YES + ended(2), empty(200), content(200), (DD, DD), command="tcopy 4")
-    for s in (x, y): check(s, 200, "DONE. NO ERRORS.   R = REPEAT", source=1, target=0)
+def copy_b_to_a():                  # the drives change places, and a second copy with R
+    (x, y), f, _ = tcopy("copy_b_to_a", key("s", "t") + GO + ended() + key("r") + YES + ended(2), empty(200), content(200), (DD, DD))
+    for s in (x, y): check(s, 200, DONE, source=1, target=0)
     same(f[0], 200, content(200)); same(f[1], 200, content(200))
+@test
+def copy_batches():                 # the drives are changed only when memory is full: 8 tracks at a time, and once for the target's first look
+    a = random.Random(7).randbytes(400 * 1024)
+    (shot,), f, _ = tcopy("copy_batches", ["writes:FFC8:1"] + GO + ended(), a, empty(400), (DD, DD))
+    check(shot, 400, DONE); need(open(f[1], "rb").read() == a, "the copy differs")
+    drive = [int(x, 16) & 3 for x in re.findall(r"^write \S+ FFC8 (..)", open(os.path.join(OUT, "copy_batches", "log.txt"), encoding="latin-1").read(), re.M)]
+    n = sum(x == 1 and y == 2 for x, y in zip(drive, drive[1:])); need(n == 11, "the target was selected", n, "times"); return f"{n} times"
 @test
 def copy_no_verify():
     (shot,), f, t = tcopy("copy_no_verify", key("v") + GO + YES + ended(), content(400), content(400, 3), (DD, DD))
@@ -109,29 +116,29 @@ def copy_no_verify():
 def copy_errors():                  # the target gets all that can be read, E5 for the rest
     steps = GO + CHOICE + SEE + key("a") + ended() + key("l") + ["wait:30"] + SEE + key("l") + ["wait:30"] + SEE
     (ask, end, listed, grid), f, _ = tcopy("copy_errors", steps, flux_of(400, change=disk.break_up), {})
-    check(ask, 400, choice("A", 6, 5), "yellow", cells=ask[0]["cells"]); need(ask[0]["cells"][0][5] == "6", ask[0])
+    check(ask, 400, choice("A", 6, 5), "grey", cells=ask[0]["cells"]); need(ask[0]["cells"][0][5] == "6", ask[0])
     for x in (end, grid): check(x, 400, ERRORS, "red", cells=cells(400, BAD), errors=7, on_target=set())
     check(listed, 400, "L = BACK TO THE GRID", errors_at=screen.bad_tracks(end[0]), cells=cells(400, BAD), errors=7)
     same(f[1], 400, broken_up(), 2)
 BAD = {(5, 0): 6, (6, 1): 1, (7, 0): 2, (8, 1): 4, (9, 0): 3, (10, 1): 5, (39, 1): 6}
 def choice(drive, n, track): return f"{drive}: ERROR {n} IN {track:02d}. R=RETRY S=SKIP A=ALL"
 @test
-def choice_skip():                  # each one by itself, in 4 colours
+def choice_skip():                  # each one by itself
     steps = GO + sum([CHOICE + SEE + key("s") + NEXT for _ in BAD], []) + ended()
-    shots, f, _ = tcopy("choice_skip", steps, flux_of(400, change=disk.break_up), {}, command="tcopy 4", seconds=500)
+    shots, f, _ = tcopy("choice_skip", steps, flux_of(400, change=disk.break_up), {}, seconds=500)
     for (v, snap), ((t, s), n) in zip(shots, BAD.items()):
-        text = f"ERROR {n} ON A:, TRACK {t:02d}, {('UPPER', 'LOWER')[s]} SIDE.   R = RETRY   S = SKIP   A = SKIP ALL"
+        text = choice("A", n, t)
         need(v["status"] == text, v["status"], "not", text); screen.compare(v, snap, disk="400 KB", col="grey")
-    check(shots[-1], 400, "DONE, BUT THE TRACKS WITH RED NUMBERS HAVE ERRORS.   L = LIST THEM", "red", cells=cells(400, BAD), errors=7); same(f[1], 400, broken_up(), 2)
+    check(shots[-1], 400, ERRORS, "red", cells=cells(400, BAD), errors=7); same(f[1], 400, broken_up(), 2)
 @test
 def choice_retry():                 # again with the same disk, and then with a good one: no errors are left. TIME waits meanwhile
     steps = ["time"] + GO + ["until:%X:72:2000" % SYM["cells"], "time"] + CHOICE + ["time"] + key("r") + NEXT + CHOICE + SEE + ["disk:0|{0}", "time", "wait:1500", "time"] + key("r") + ended()
     (ask, end), f, t = tcopy("choice_retry", steps, flux_of(400, change=lambda t, s, x: disk.break_up(t, s, x) if t < 6 else x), {}, more=[flux.make(400, content(400))], drives=(QD, QD))
-    check(ask, 400, choice("A", 6, 5), "yellow", cells=ask[0]["cells"]); check(end, 400, SPACED, clock=t[-1] - t[1] - (t[-2] - t[-3])); same(f[1], 400, content(400), 2)
+    check(ask, 400, choice("A", 6, 5), "grey", cells=ask[0]["cells"]); check(end, 400, SPACED, clock=t[-1] - t[1] - (t[-2] - t[-3])); same(f[1], 400, content(400), 2)
 @test
 def choice_stop():
     (shot,), f, _ = tcopy("choice_stop", GO + CHOICE + key("bryt") + ended(), flux_of(400, change=disk.break_up), {})
-    check(shot, 400, "STOPPED. THE DISK IN B: IS NOT DONE.", cells=("0" * 5 + " " * 75,) * 2)
+    check(shot, 400, "STOPPED. THE DISK IN B: IS NOT DONE.", cells=("0" * 4 + " " * 76,) * 2)
 def broken_up():
     image = bytearray(content(400))
     def lost(t, s, *n):
@@ -141,20 +148,21 @@ def broken_up():
 def copy_damaged():                 # part of a track on the target cannot be written
     steps = GO + CHOICE + SEE + key("r") + NEXT + CHOICE + key("s") + ended() + key("l") + ["wait:30"] + SEE
     (ask, shot, listed), f, _ = tcopy("copy_damaged", steps, content(200), {(24, 0): ("damaged", .3, .4)}, (DD, QD))
-    v = shot[0]; bad = v["cells"][0][12]; need(bad in "12345678", v); check(ask, 200, choice("B", bad, 12), "yellow", cells=ask[0]["cells"])
+    v = shot[0]; bad = v["cells"][0][12]; need(bad in "12345678", v); check(ask, 200, choice("B", bad, 12), "grey", cells=ask[0]["cells"])
     check(shot, 200, ERRORS, "red", cells=cells(200, {(12, 0): int(bad)}), errors=1, on_target={(12, 0)})
     check(listed, 200, "L = BACK TO THE GRID", errors_at=[(12, 0, True, int(bad))], errors=1, cells=v["cells"]); same(f[1], 200, content(200), 2, skip=[(24, 0)]); return bad + " in the grid"
 @test
 def copy_differs():                 # what is read back is not what was in memory, three times
-    steps = GO + sum([busy(4, "v") + ["wait:1", poke_buffer(i)] + busy(4, "w") * (i < 2) for i in range(3)], []) + CHOICE + SEE + key("s") + ended()
+    steps = GO + sum([busy(4, "v") + ["wait:1", poke_track(i)] + busy(4, "w") * (i < 2) for i in range(3)], []) + CHOICE + SEE + key("s") + ended()
     (ask, shot), _, _ = tcopy("copy_differs", steps, content(200), {}, (DD, QD))
-    check(ask, 200, choice("B", 8, 4), "yellow", cells=ask[0]["cells"]); check(shot, 200, ERRORS, "red", cells=cells(200, {(4, 0): 8}), errors=1, on_target={(4, 0)})
+    check(ask, 200, choice("B", 8, 4), "grey", cells=ask[0]["cells"]); check(shot, 200, ERRORS, "red", cells=cells(200, {(4, 0): 8}), errors=1, on_target={(4, 0)})
 @test
 def copy_rewrites():                # only once: the track is written again, and nobody is asked
-    (shot,), f, _ = tcopy("copy_rewrites", GO + busy(4, "v") + ["wait:1", poke_buffer(0)] + busy(4, "w") + ended(), content(200), {}, (DD, QD))
+    (shot,), f, _ = tcopy("copy_rewrites", GO + busy(4, "v") + ["wait:1", poke_track(0)] + busy(4, "w") + ended(), content(200), {}, (DD, QD))
     check(shot, 200, SPACED); image = bytearray(content(200)); image[4 * 5120:5 * 5120] = bytes(5120); same(f[1], 200, bytes(image), 2)
 busy = lambda t, x: ["until:%X:%02X:2000" % (SYM["cells"] + t, ord(x))]
-poke_buffer = lambda x: "poke:6000:" + "%02X" % x * 5120  # (all of it: some sectors have been compared already. Not at once: while the cell is drawn it would hit video RAM)
+HELD = (SYM["__disk_data_tail"] + 255 & 0xFF00) + 36 * 512      # track 4 in memory: 36 sectors come before it, as four on track 2 are empty
+poke_track = lambda x: "poke:%X:" % HELD + "%02X" % x * 5120  # (all of it: some sectors have been compared already. Not at once: while the cell is drawn it would hit video RAM)
 @test
 def copy_part():                    # START and END by hand: the other tracks are left alone
     steps = key("right") + key(*["up"] * 3) + key("right") + key(*["down"] * 33) + GO + ended()
@@ -178,7 +186,7 @@ def copy_old_side():                # 200 KB with old headers on side 1: found, 
 def copy_system():                  # a copy of the start disk starts
     f = tcopy("copy_system", GO + ended(), None, empty(400), (DD, DD))[1]
     need(open(f[0], "rb").read() == open(f[1], "rb").read(), "the copy differs")
-    (shot,), _, _ = tcopy("copy_system2", SEE, system=f[1]); check(shot, None, screen.READY[0])
+    (shot,), _, _ = tcopy("copy_system2", SEE, system=f[1]); check(shot, None, screen.READY)
 
 # -- STOP and the question ----------------------------------------------------
 def stop(name, hold, **k):
@@ -193,12 +201,8 @@ def kept(name, k):
 TESTS["ask_no"] = lambda: kept("ask_no", "n"); TESTS["ask_bryt"] = lambda: kept("ask_bryt", "bryt")
 @test
 def ask_text():
-    for c in (16, 4):
-        steps = GO + ASKED + SEE + (key("c", "d") + SEE if c == 4 else []) + key("n") + ended()
-        shots, _, _ = tcopy(f"ask_text{c}", steps, content(200), content(200, 3), (DD, DD), command="tcopy" + " 4" * (c == 4))
-        long = "THE DISK IN B: IS NOT EMPTY. ERASE WHAT IS ON IT?   Y = YES   N = NO"
-        check(shots[0], 200, "B: IS NOT EMPTY. ERASE IT?  Y / N" if c == 16 else long, "yellow" if c == 16 else "grey", cells=(" " * 80,) * 2)
-        if c == 4: check(shots[1], 200, "B: IS NOT EMPTY. ERASE IT?  Y / N", "yellow", cells=(" " * 80,) * 2, colours=0, dark=1)
+    (shot, _), _, _ = tcopy("ask_text", GO + ASKED + SEE + key("n") + ended(), content(200), content(200, 3), (DD, DD))
+    check(shot, 200, "B: IS NOT EMPTY. ERASE IT?  Y / N", cells=(" " * 80,) * 2)
 
 # -- FORMAT -------------------------------------------------------------------
 def formats(name, kb, b, drive=QD, spacing=1, ask=False, extra=(), **want):
@@ -222,30 +226,29 @@ def format_damaged():               # a bad track on the disk to format
 AGAIN = {0: "DONE. NO ERRORS. REPEAT?  Y / N", 1: "DONE, WITH ERRORS. REPEAT?  Y / N"}
 FINISHED = [ENDED % (SYM["t_asking"], 0, 300), ENDED % (SYM["t_asking"], 1, 280 * 50), "time", "wait:10"] + SEE       # it asks if there is one more
 CHOSEN = {90: ["left", "left"], 200: ["left"], 400: [], 800: ["right"]}
-def command(name, kb, b, drive=QD, spacing=1, ask=False, extra=(), short=False, **want):
+def command(name, kb, b, drive=QD, spacing=1, ask=False, extra=(), **want):
     steps = key("f", "b", *CHOSEN[kb]) + list(extra) + GO + (YES if ask else []) + FINISHED + key("n") + ended()
-    (question, end), f, t = tcopy(name, steps, None, b, (QD, drive), command="tcopy" + " 4" * short)
-    check(question, kb, AGAIN[0] if not short else "DONE. NO ERRORS. REPEAT WITH ANOTHER DISK IN B:?   Y = YES   N = NO", "grey" if short else "yellow", clock=t[1] - t[0] if ask else None, mode=2, start_track=0, **want)
-    last = SPACED if spacing == 2 else screen.READY[short]; check(end, kb, last, mode=0, start_track=0, **want); same(f[1], kb, empty(kb), spacing); return question[0]["time"]
+    (question, end), f, t = tcopy(name, steps, None, b, (QD, drive))
+    check(question, kb, AGAIN[0], clock=t[1] - t[0] if ask else None, mode=2, start_track=0, **want)
+    last = SPACED if spacing == 2 else screen.READY; check(end, kb, last, mode=0, start_track=0, **want); same(f[1], kb, empty(kb), spacing); return question[0]["time"]
 def commander(name, *a, **k): TESTS["command_" + name] = lambda: command("command_" + name, *[x() if callable(x) else x for x in a], **k)
 commander("90", 90, lambda: content(90, 3), drive=DD, ask=True)
 commander("200", 200, lambda: content(200, 3), drive=SS, ask=True)
 commander("400", 400, lambda: content(400, 3), drive=DD, ask=True)
 commander("800", 800, lambda: content(800, 3), ask=True)
-commander("400_4_colours", 400, lambda: content(400, 3), drive=DD, ask=True, short=True)
 commander("200_no_verify", 200, dict, spacing=2, extra=key("down", "right"), verify=0)
 @test
 def command_whole_disk():           # START, END and SIDE that were set by hand do not count
     steps = key("right", "up", "up", "right", "down", "right", "up", "f", "b") + GO + YES + FINISHED + key("n") + ended()
     (question, end), f, _ = tcopy("command_whole_disk", steps, None, content(400, 3), (QD, DD))
-    check(end, 400, screen.READY[0], mode=0, start_track=0); same(f[1], 400, empty(400))
+    check(end, 400, screen.READY, mode=0, start_track=0); same(f[1], 400, empty(400))
 @test
 def command_repeat():               # another disk in A:, with BRYT at the end, and then a copy to it
     again = ["disk:0|{0}", "wait:20"] + key("y") + ASKED + SEE + key("y") + FINISHED + ["disk:0|{1}", "wait:20"] + key("bryt") + ended() + key("t") + GO + ended(2)
     first = key("f", "a", "left") + GO + YES + FINISHED
     (one, erase, two, end, copy), f, _ = tcopy("command_repeat", first + again, content(200, 3), empty(200), (DD, DD), more=(content(200, 4), content(200)))
-    check(one, 200, AGAIN[0], "yellow", mode=2, target=0); check(erase, 200, "A: IS NOT EMPTY. ERASE IT?  Y / N", "yellow", mode=2, target=0, cells=(" " * 80,) * 2, time="00:00")
-    check(two, 200, AGAIN[0], "yellow", mode=2, target=0); check(end, 200, screen.READY[0], mode=0, target=0); check(copy, 200, DONE, mode=0)
+    check(one, 200, AGAIN[0], "grey", mode=2, target=0); check(erase, 200, "A: IS NOT EMPTY. ERASE IT?  Y / N", "grey", mode=2, target=0, cells=(" " * 80,) * 2, time="00:00")
+    check(two, 200, AGAIN[0], "grey", mode=2, target=0); check(end, 200, screen.READY, mode=0, target=0); check(copy, 200, DONE, mode=0)
     for x in (f[0], f[2]): same(x, 200, empty(200))
     same(f[1], 200, content(200)); same(f[3], 200, content(200))
 @test
@@ -255,31 +258,31 @@ def command_damaged():              # a bad track: the question says so, and the
     bad = int(question[0]["cells"][0][12]); want = dict(cells=cells(200, {(12, 0): bad}), errors=1, on_target={(12, 0)})
     check(question, 200, AGAIN[1], "red", mode=2, **want); check(end, 200, ERRORS, "red", mode=0, **want)
     check(listed, 200, "L = BACK TO THE GRID", errors_at=[(12, 0, True, bad)], **want)
-def page_again(shot, status, disk, col="g5", **want):
+def page_again(shot, status, disk, col="grey", **want):
     v, snap = shot; need(v["status"] == status, v["status"], "not", status); screen.need(v, mode=2, **want); screen.compare(v, snap, disk=disk, col=col, format=1)
 @test
 def command_forty():                # what cannot be done: the page is back, and another size can be chosen
     steps = key("f", "b", "right") + GO + ended() + key("left") + ["wait:20"] + SEE + GO + YES + FINISHED + key("n") + ended(2)
     (no, page, question, end), f, _ = tcopy("command_forty", steps, None, content(400, 3), (QD, DD))
-    page_again(no, "DRIVE B: HAS ONLY 40 TRACKS", "DISK NOT READ", "red", format_size=3); page_again(page, screen.OPTIONS[16], "DISK NOT READ", format_size=2)
-    check(question, 400, AGAIN[0], "yellow", mode=2); check(end, 400, screen.READY[0], mode=0); same(f[1], 400, empty(400))
+    page_again(no, "DRIVE B: HAS ONLY 40 TRACKS", "DISK NOT READ", "red", format_size=3); page_again(page, screen.OPTIONS, "DISK NOT READ", format_size=2)
+    check(question, 400, AGAIN[0], "grey", mode=2); check(end, 400, screen.READY, mode=0); same(f[1], 400, empty(400))
 @test
 def command_one_head():
     (no,), _, _ = tcopy("command_one_head", key("f", "b") + GO + ended(), None, empty(200), (QD, SS)); page_again(no, "DRIVE B: HAS ONLY ONE SIDE", "400 KB", "red")
 @test
 def command_kept():                 # N to the first question: nothing is written, and BRYT goes back to the empty grid
     (no, back), f, _ = tcopy("command_kept", key("f", "b", "left") + GO + ASKED + key("n") + ended() + key("bryt") + ["wait:40"] + SEE, None, content(200, 3), (QD, DD))
-    page_again(no, "STOPPED. NOTHING IS WRITTEN.", "DISK NOT READ"); check(back, None, screen.READY[0], **dict(screen.DEFAULT, format_size=1)); need(open(f[1], "rb").read() == content(200, 3), "B: has changed")
+    page_again(no, "STOPPED. NOTHING IS WRITTEN.", "DISK NOT READ"); check(back, None, screen.READY, **dict(screen.DEFAULT, format_size=1)); need(open(f[1], "rb").read() == content(200, 3), "B: has changed")
 @test
 def command_stopped():
     steps = key("f", "b", "left") + GO + YES + ["until:%X:30:4000" % (SYM["cells"] + 6)] + key("bryt", frames=30) + ended() + key("bryt") + ["wait:40"] + SEE
     (no, back), _, _ = tcopy("command_stopped", steps, None, content(200, 3), (QD, DD)); page_again(no, "STOPPED. THE DISK IN B: IS NOT DONE.", "200 KB")
-    n = back[0]["cells"][0].count("0"); need(7 <= n < 12, n); check(back, 200, screen.READY[0], mode=0, cells=("0" * n + " " * (80 - n), " " * 80))
+    n = back[0]["cells"][0].count("0"); need(7 <= n < 12, n); check(back, 200, screen.READY, mode=0, cells=("0" * n + " " * (80 - n), " " * 80))
 @test
 def command_no_disk():              # SPACE when there is one
     steps = key("f", "a", "left") + ["disk:0|", "wait:20"] + GO + [ENDED % (SYM["t_asking"], 2, 1500), "wait:5"] + SEE + ["disk:0|{0}", "wait:20"] + key("space") + YES + FINISHED + key("n") + ended()
     (none, question, end), f, _ = tcopy("command_no_disk", steps, None, None, (DD, DD), more=[content(200, 3)])
-    need(none[0]["status"] == "NO DISK IN A: + SPACE", none[0]); check(end, 200, screen.READY[0], mode=0, target=0); same(f[2], 200, empty(200))
+    need(none[0]["status"] == "NO DISK IN A: + SPACE", none[0]); check(end, 200, screen.READY, mode=0, target=0); same(f[2], 200, empty(200))
 @test
 def command_facts():                # the room that the page promises is what disk info finds
     for kb, fact in zip((90, 200, 400, 800), screen.S.FORMAT_FACTS):
@@ -305,7 +308,7 @@ def quits_after():                  # Q after a run: TIKO starts from A:, and li
 # -- COPY with one drive ------------------------------------------------------
 def serve(drive=0, n=1, seconds=600): return ["serve:%X:%X:%X:%d:%d|%d|{0}|{1}" % (SYM["t_asking"], SYM["msg_which"], SYM["t_runs"], n, seconds * 50, drive), "wait:10"] + SEE
 def changes(name): return open(os.path.join(OUT, name, "log.txt"), encoding="latin-1").read().count("\ndisk ")
-def swaps(name, kb, a, b, drive=QD, spacing=1, status=None, most=None, image=None, col="g5", **want):
+def swaps(name, kb, a, b, drive=QD, spacing=1, status=None, most=None, image=None, col="grey", **want):
     """One copy from start to end, with the disks changed as it asks for them."""
     (shot,), f, _ = tcopy(name, key("t") + GO + serve(), None, None, (drive, QD), more=(a, b), seconds=700)
     check(shot, kb, status or (SPACED if spacing == 2 else DONE), col, target=0, **want)
@@ -314,11 +317,12 @@ def swaps(name, kb, a, b, drive=QD, spacing=1, status=None, most=None, image=Non
 def swapper(name, *a, **k): TESTS["swap_" + name] = lambda: swaps("swap_" + name, a[0], *[x() if callable(x) else x for x in a[1:]], **k)
 def filled(kb, part):               # only the first part of the disk is in use
     d = content(kb); n = int(len(d) * part) // 5120 * 5120; return d[:n] + b"\xE5" * (len(d) - n)
-swapper("90", 90, lambda: flux_of(90), lambda: content(90, 3), drive=DD, most=6)
-swapper("200", 200, lambda: content(200), lambda: content(200, 3), drive=DD, most=12)
-swapper("400", 400, lambda: content(400), lambda: empty(400), drive=DD, most=24)
-swapper("400_doublestep", 400, lambda: flux_of(400, spacing=2), dict, spacing=2, most=24)
-swapper("800_half", 800, lambda: filled(800, .5), lambda: content(800, 3), image=filled(800, .5), most=24)
+swapper("90", 90, lambda: flux_of(90), lambda: content(90, 3), drive=DD, most=4)
+swapper("200", 200, lambda: content(200), lambda: content(200, 3), drive=DD, most=8)
+swapper("400", 400, lambda: content(400), lambda: empty(400), drive=DD, most=16)
+swapper("400_doublestep", 400, lambda: flux_of(400, spacing=2), dict, spacing=2, most=16)
+swapper("800", 800, lambda: content(800), lambda: empty(800), most=30)
+swapper("800_half", 800, lambda: filled(800, .5), lambda: content(800, 3), image=filled(800, .5), most=16)
 swapper("400_mostly_empty", 400, lambda: filled(400, .25), lambda: empty(400), drive=DD, image=filled(400, .25), most=6)
 
 def put(i, then=2):                 # puts in more[i], or nothing, or leaves what is there; and what it asks for next
@@ -328,9 +332,9 @@ def asked(then=2): return [ENDED % (SYM["t_asking"], 0, 100), ENDED % (SYM["t_as
 FIRST = key("t", "g")[:-1] + [ENDED % (SYM["t_asking"], 2, 300), "wait:15"]
 def prompts(shots, *want, kb=200):
     for (v, snap), text in zip(shots, want, strict=True):
-        need(v["status"] == text, repr(v["status"]), "not", repr(text)); long = v["colours"]
+        need(v["status"] == text, repr(v["status"]), "not", repr(text))
         screen.compare(v, snap, disk=f"{kb} KB" if v["cells"][0].strip() or "SOURCE DISK" not in text else "DISK NOT READ",
-                       col=("grey" if text.startswith("PUT") else "red") if long else "yellow" if text.startswith("PUT") or "EMPTY" in text else "red")
+                       col="grey" if text.startswith("PUT") or "EMPTY" in text else "red")
 WRONG = "WRONG DISK. PUT %s IN A: + SPACE"
 SRC, TGT = "PUT SOURCE DISK IN A: + SPACE", "PUT TARGET DISK IN A: + SPACE"
 @test
@@ -355,7 +359,7 @@ def swap_part():                    # an older copy as the target: all of it but
 @test
 def swap_system():                  # a copy of the start disk starts
     image = open(os.path.join(ROOT, "build", "test.dsk"), "rb").read(); text = swaps("swap_system", 400, image, empty(400), DD, image=image)
-    (shot,), _, _ = tcopy("swap_system2", SEE, system=os.path.join(OUT, "swap_system", "d.dsk")); check(shot, None, screen.READY[0]); return text
+    (shot,), _, _ = tcopy("swap_system2", SEE, system=os.path.join(OUT, "swap_system", "d.dsk")); check(shot, None, screen.READY); return text
 @test
 def swap_errors():                  # as copy_errors
     return swaps("swap_errors", 400, flux_of(400, change=disk.break_up), {}, spacing=2, status=ERRORS, col="red", image=broken_up(), cells=cells(400, BAD), errors=7)   # (serve answers A)
@@ -381,12 +385,12 @@ def swap_asked():                   # the disk is changed while it asks what to 
     same(f[3], 200, content(200), 2, skip=[(24, 0), (26, 0)]); got, want = flux.read(f[2]), flux.make(200, content(200), 2)
     for (c, h), (_, x) in want.items(): need(all(got[c, h][y["n"]][3] == y["data"] for y in x), "the source has changed on", c)
 @test
-def swap_b():                       # in B:, in 4 colours, and once more with R, onto what is a copy now
+def swap_b():                       # in B:, and once more with R, onto what is a copy now
     a, b = content(200), content(200, 3)
     steps = key("s") + GO + serve(1) + ["disk:1|{1}"] + key("r")[:-1] + [ENDED % (SYM["t_asking"], 2, 300), "wait:15"] + SEE + serve(1, 2)
-    (x, ask, y), f, _ = tcopy("swap_b", steps, None, content(200, 5), (DD, DD), more=[a, b], command="tcopy 4", seconds=500)
-    for s in (x, y): check(s, 200, "DONE. NO ERRORS.   R = REPEAT", source=1)
-    need(ask[0]["status"] == "PUT THE SOURCE DISK IN DRIVE B: AND PRESS SPACE.   BRYT = STOP", ask[0]["status"]); screen.compare(*ask, disk="200 KB", col="grey")
+    (x, ask, y), f, _ = tcopy("swap_b", steps, None, content(200, 5), (DD, DD), more=[a, b], seconds=500)
+    for s in (x, y): check(s, 200, DONE, source=1)
+    need(ask[0]["status"] == "PUT SOURCE DISK IN B: + SPACE", ask[0]["status"]); screen.compare(*ask, disk="200 KB", col="grey")
     same(f[3], 200, a); same(f[1], 200, content(200, 5))
 def swap_stop(name, steps, status, written):
     (shot,), f, _ = tcopy(name, FIRST + steps + ended(), None, None, (DD, QD), more=[content(200), empty(200)], seconds=200)
@@ -395,14 +399,25 @@ def swap_stop(name, steps, status, written):
 NOTHING, HALF = "STOPPED. NOTHING IS WRITTEN.", "STOPPED. THE TARGET IS NOT DONE."
 cell = lambda t, x, wait=3: ["until:%X:%02X:3000" % (SYM["cells"] + t, ord(x)), "wait:%d" % wait]
 @test
-def swap_texts():                   # while it reads and while it writes, in both modes
-    for c in (16, 4):
-        steps = FIRST + put(0)[:-3] + cell(3, "r", 6) + SEE + asked()[1:] + put(1)[:-3] + cell(2, "w", 6) + SEE + key("bryt", frames=25) + ended()
-        shots, _, _ = tcopy(f"swap_texts{c}", steps, None, None, (DD, QD), more=[content(400), empty(400)], command="tcopy" + " 4" * (c == 4), seconds=200)
-        for (v, snap), word in zip(shots, ("READING", "WRITING")):  # (it may have come to the next track before the picture)
-            text = rf"A:  {word} 0\d (UPPER|LOWER)" if c == 16 else rf"A:   {word} TRACK 0\d, (UPPER|LOWER) SIDE.   BRYT = STOP"
-            need(re.fullmatch(text, v["status"]) and "R" in v["cells"][0], v)
-    return "look at build/test-copy/swap_texts16/tiki100"
+def swap_texts():                   # while it reads and while it writes
+    steps = FIRST + put(0)[:-3] + cell(3, "r", 6) + SEE + asked()[1:] + put(1)[:-3] + cell(2, "w", 6) + SEE + key("bryt", frames=25) + ended()
+    shots, _, _ = tcopy("swap_texts", steps, None, None, (DD, QD), more=[content(400), empty(400)], seconds=200)
+    for (v, snap), word in zip(shots, ("READING", "WRITING")):      # (it may have come to the next track before the picture)
+        need(re.fullmatch(rf"A:  {word} 0\d (UPPER|LOWER)", v["status"]) and "R" in v["cells"][0], v)
+    return "look at build/test-copy/swap_texts/tiki100"
+@test
+def swap_hidden():                  # main memory is full, and some of the tracks are in video RAM. They do not show, and are there again when the disk is taken out while 9 is written
+    a = content(200)
+    steps = FIRST + put(0) + SEE + ["until:%X:1A:5" % SYM["hidden"]]
+    steps += put(1)[:-3] + cell(5, "w") + SEE + cell(9, "w", 12) + ["disk:0|"] + [ENDED % (SYM["t_asking"], 2, 3000), "wait:5"] + SEE + put(1)[:-3] + cell(10, "w") + SEE + serve()
+    (full, early, out, late, end), f, _ = tcopy("swap_hidden", steps, None, None, (DD, QD), more=[a, empty(200)], seconds=400)
+    prompts([full, out], TGT, "NO DISK. PUT TARGET IN A: + SPACE"); need(full[0]["cells"][0].strip() == "R" * 11, full[0])
+    need(early[0]["cells"][0][1:4] == "000", early[0]); check(end, 200, DONE, target=0); same(f[3], 200, a); need(open(f[2], "rb").read() == a, "the source has changed")
+@test
+def swap_hidden_error():            # a bad place on the target where such a track goes: again, and then without it
+    (ask, end), f, _ = tcopy("swap_hidden_error", FIRST + put(0) + put(1)[:-3] + CHOICE + key("r") + NEXT + CHOICE + SEE + serve(), None, None, (QD, QD), more=[flux_of(200, spacing=2), {(18, 0): ("damaged", .3, .4)}], seconds=400)
+    bad = int(ask[0]["cells"][0][9]); check(ask, 200, choice("A", bad, 9), target=0, cells=ask[0]["cells"])
+    check(end, 200, ERRORS, "red", target=0, cells=cells(200, {(9, 0): bad}), errors=1, on_target={(9, 0)}); same(f[3], 200, content(200), 2, skip=[(18, 0)])
 TESTS["swap_stop_0"] = lambda: swap_stop("swap_stop_0", key("bryt"), NOTHING, False)                      # at the first question
 TESTS["swap_stop_1"] = lambda: swap_stop("swap_stop_1", put(0)[:-3] + cell(4, "r") + key("bryt", frames=25), NOTHING, False)    # while it reads
 TESTS["swap_stop_2"] = lambda: swap_stop("swap_stop_2", put(0) + key("bryt"), NOTHING, False)             # at the target's
@@ -428,17 +443,16 @@ def refused(name, status, a, b, drives=(DD, DD), steps=(), kb=None, col="red", a
 def refuse(name, *a, **k): TESTS["no_" + name] = lambda: refused("no_" + name, a[0], *[x() if callable(x) else x for x in a[1:]], **k)
 c2, c4, c8 = (lambda kb: lambda: content(kb, 3))(200), (lambda: content(400, 3)), (lambda: content(800, 3))
 WAITS = [ENDED % (SYM["t_asking"], 2, 1500), "wait:5"]
-def fixed(name, status, a, b, drive, kb=None, command="tcopy", **k):
+def fixed(name, status, a, b, drive, kb=None, **k):
     """Something that can be put right: it asks, also a second time, and then the copy is made."""
     good = [content(200), empty(200)][drive]; steps = GO + WAITS + SEE + key("space") + NEXT + WAITS + SEE + [f"disk:{drive}|{{0}}", "wait:20"] + key("space") + ended()
-    (x, y, end), f, _ = tcopy(name, steps, a, b, (DD, DD), more=[good], command=command, **k); long = "4" in command
+    (x, y, end), f, _ = tcopy(name, steps, a, b, (DD, DD), more=[good], **k)
     for s in (x, y): check(s, kb, status, "red", cells=(" " * 80,) * 2, **({} if kb else dict(end_track=39)))
-    check(end, 200, DONE + "   R = REPEAT" * long); same(f[2] if drive else f[1], 200, content(200))
+    check(end, 200, DONE); same(f[2] if drive else f[1], 200, content(200))
     if drive and isinstance(b, bytes): need(open(f[1], "rb").read() == b, "the protected disk has changed")
 def fix(name, *a, **k): TESTS["fixed_" + name] = lambda: fixed("fixed_" + name, a[0], *[x() if callable(x) else x for x in a[1:]], **k)
 fix("no_source", "NO DISK IN A: + SPACE", "", lambda: empty(200), 0)
 fix("no_target", "NO DISK IN B: + SPACE", lambda: content(200), "", 1, kb=200)
-fix("no_source_4", "NO DISK IN A:, OR THE DRIVE IS NOT CLOSED. PRESS SPACE WHEN IT IS READY.", "", lambda: empty(200), 0, command="tcopy 4")
 fix("protected", "B: WRITE PROTECTED. CHANGE IT + SPACE", lambda: content(200), lambda: content(200, 3), 1, kb=200, protect=[1])
 @test
 def fixed_not():                    # BRYT at that question
@@ -454,7 +468,7 @@ def taken_out(*drives):                    # a disk is taken out in the middle. 
         steps = GO + ["until:%X:30:4000" % (SYM["cells"] + 4), f"disk:{drive}|"] + WAITS + SEE + [f"disk:{drive}|{{{drive}}}", "wait:20"] + key("space") + ["time"] + YES[:-2] + SEE + YES[-2:] + ended()
         (shot, ask, end), f, t = tcopy(f"taken_out{drive}", steps, content(400), empty(400), (DD, DD), more=[content(400), content(400, 3)]); v = shot[0]
         need(not re.search("[a-z]", "".join(v["cells"])) and v["cells"][0][3] == "0", v); check(shot, 400, f"NO DISK IN {'AB'[drive]}: + SPACE", "red", cells=v["cells"])
-        check(ask, 400, "B: IS NOT EMPTY. ERASE IT?  Y / N", "yellow", cells=(" " * 80,) * 2, time="00:00")
+        check(ask, 400, "B: IS NOT EMPTY. ERASE IT?  Y / N", "grey", cells=(" " * 80,) * 2, time="00:00")
         check(end, 400, DONE, clock=t[-1] - t[-2]); same(f[1 if drive == 0 else 3], 400, content(400))
 TESTS["taken_source"], TESTS["taken_target"] = lambda: taken_out(0), lambda: taken_out(1)
 @test
@@ -543,7 +557,7 @@ def grid_of(img, kb, bad={}, starts=True):
 SIZE = lambda to: [poke("copy_size", {200: 1, 400: 2, 800: 3}[to]), poke("t_redraw", 1), "wait:60"]
 SIZE_NO = {200: 1, 400: 2, 800: 3}
 def starts_up(name, path, to):      # the new disk starts, and T-COPY loads from it
-    (shot,), _, _ = tcopy(name + "_start", SEE, system=path, drives=(QD if to == 800 else DD, DD), seconds=60); check(shot, None, screen.READY[0])
+    (shot,), _, _ = tcopy(name + "_start", SEE, system=path, drives=(QD if to == 800 else DD, DD), seconds=60); check(shot, None, screen.READY)
 def bigger(name, kb, to, one=False, old=None, start=True, mode=()):
     old = old or some_files(kb); far = to == 800 and one; a = flux.make(kb, old, 2 if far else 1) if kb == 90 or far else old
     if one: (shot,), f, _ = tcopy(name, list(mode) + SIZE(to) + key("t") + GO + serve(), None, None, (QD if far else DD, QD), more=(a, empty(to)), seconds=700); path = f[3]
@@ -563,10 +577,10 @@ def full(kb):                       # every block and every entry is in use
 for kb, to in ((90, 200), (200, 400), (200, 800)): TESTS[f"big_full_{kb}_{to}"] = lambda kb=kb, to=to: bigger(f"big_full_{kb}_{to}", kb, to, old=full(kb), start=False)
 TESTS["big_one_full"] = lambda: bigger("big_one_full", 200, 400, True, old=full(200), start=False)
 @test
-def big_no_start():                 # noise where the system should be: it is left out, and the message says so. A second time with R, in 4 colours
+def big_no_start():                 # noise where the system should be: it is left out, and the message says so. A second time with R
     old = noise(10240, 7) + some_files(200)[10240:]
-    (x, y), f, _ = tcopy("big_no_start", SIZE(400) + GO + ended() + key("r") + YES + ended(2), old, empty(400), (DD, DD), command="tcopy 4"); new = open(f[1], "rb").read(); moved(old, 200, new, 400, starts=False)
-    for s in (x, y): check(s, 400, "DONE. NO ERRORS, BUT THE TIKI CANNOT START FROM THE NEW DISK.", cells=grid_of(new, 400, starts=False), copy_size=2)
+    (x, y), f, _ = tcopy("big_no_start", SIZE(400) + GO + ended() + key("r") + YES + ended(2), old, empty(400), (DD, DD)); new = open(f[1], "rb").read(); moved(old, 200, new, 400, starts=False)
+    for s in (x, y): check(s, 400, "DONE. THE NEW DISK DOES NOT START", cells=grid_of(new, 400, starts=False), copy_size=2)
 @test
 def big_blank_system():             # there is none on the source: nothing to say about it
     old = filled_with(200, [("A.X", 0, noise(5000, 1))], sys=False)
@@ -591,12 +605,6 @@ def big_retry():                    # R at the error, with a good disk: nothing 
 @test
 def big_doublestep():               # an unformatted disk in an 80-track drive
     old = some_files(90); (shot,), f, _ = tcopy("big_doublestep", SIZE(200) + GO + ended(), flux.make(90, old), {}, (DD, QD)); new = image_of(f[1], 200, 2); moved(old, 90, new, 200); check(shot, 200, SPACED, cells=grid_of(new, 200), copy_size=1)
-@test
-def big_colours():                  # C while one drive copies: the pictures of the disks are drawn again, through PAGE
-    old = some_files(200); steps = SIZE(400) + FIRST + put(0)[:-3] + cell(3, "r") + key("c") + asked()[1:] + put(1)[:-3] + cell(3, "w") + key("c", frames=25) + asked()[1:] + SEE + key("c") + serve()   # (held: nothing looks at the keyboard while a track is formatted)
-    (mid, end), f, _ = tcopy("big_colours", steps, None, None, (DD, QD), more=(old, empty(400)), seconds=600); new = open(f[3], "rb").read(); moved(old, 200, new, 400)
-    need("R" not in "".join(mid[0]["cells"]) and "0" in mid[0]["cells"][0], mid[0]); check(end, 400, DONE + "   R = REPEAT", cells=grid_of(new, 400), copy_size=2, target=0, colours=1)
-
 def uses(name, kb, one=False, a=None, old=None, most=None, part=None):
     """USED: the free tracks of the source are full of noise, and must be E5 on the target."""
     old = old or filled_with(kb, USED_FILES[kb], free=noise(2048, 9)); grid = grid_of(old, kb); image = bytearray(old); sides = flux.FORMATS[kb][0]
@@ -652,8 +660,8 @@ def own_disk(kb):                   # it starts by itself, and once more with Q;
     name = f"own_{kb}"; image = own(kb); disk_ = flux.make(90, image) if kb == 90 else os.path.join(ROOT, "build", f"tcopy{kb}.dsk")
     steps = STARTED + SEE + [poke("t_ready", 0)] + key("q") + STARTED[1:2] + ["wait:10"] + GO + ended()
     (start, end), f, t = tcopy(name, steps, None, {}, (QD, QD), command=None, system=disk_)
-    check(start, None, screen.READY[0], **screen.DEFAULT); check(end, kb, DONE if kb == 800 else SPACED); same(f[1], kb, image, 1 if kb == 800 else 2)
-    (copy,), _, _ = tcopy(name + "_copy", STARTED + SEE, None, command=None, system=f[1]); check(copy, None, screen.READY[0], **screen.DEFAULT)
+    check(start, None, screen.READY, **screen.DEFAULT); check(end, kb, DONE if kb == 800 else SPACED); same(f[1], kb, image, 1 if kb == 800 else 2)
+    (copy,), _, _ = tcopy(name + "_copy", STARTED + SEE, None, command=None, system=f[1]); check(copy, None, screen.READY, **screen.DEFAULT)
     return f"starts in {t[1] - t[0]:.1f} s"
 for kb in (90, 200, 400, 800): TESTS[f"own_{kb}"] = lambda kb=kb: own_disk(kb)
 def released(kb, drive):             # the release disk, in its own kind of drive, and the same one from the zip
@@ -661,12 +669,12 @@ def released(kb, drive):             # the release disk, in its own kind of driv
     need(image == own(kb), "it is not from this build: run release.ps1")
     need(zipfile.ZipFile(os.path.join(ROOT, "release", "T-COPY.zip")).read(os.path.basename(path)) == image, "the one in the zip differs")
     (start, info), _, _ = tcopy(f"release_{kb}", STARTED + SEE + key("i") + screen.LOOKED + SEE, None, None, (drive, drive), command=None, system=flux.make(90, image) if kb == 90 else path)
-    check(start, None, screen.READY[0], **screen.DEFAULT); screen.compare(*info, info=(facts(image, 80 if kb == 800 else 40), NO_DISK))
+    check(start, None, screen.READY, **screen.DEFAULT); screen.compare(*info, info=(facts(image, 80 if kb == 800 else 40), NO_DISK))
 for kb, drive in ((90, SS), (200, SS), (400, DD), (800, QD)): TESTS[f"release_{kb}"] = lambda kb=kb, drive=drive: released(kb, drive)
 @test
 def own_file():                     # TIKO can list it, and run the file on it
-    steps = ["until:CC06:C3:900", "wait:150", "disk:0|{0}", "wait:20", "post:dir\\n", "wait:200", "snap", "post:tcopy 4\\n"] + STARTED[1:2] + ["wait:10"] + SEE
-    d, _, _ = tcopy("own_file", steps, command=None, more=[own(400)]); need(d[0][0]["status"] == screen.READY[1], d); return "look at build/test-copy/own_file/tiki100/0000.png"
+    steps = ["until:CC06:C3:900", "wait:150", "disk:0|{0}", "wait:20", "post:dir\\n", "wait:200", "snap", "post:tcopy\\n"] + STARTED[1:2] + ["wait:10"] + SEE
+    d, _, _ = tcopy("own_file", steps, command=None, more=[own(400)]); need(d[0][0]["status"] == screen.READY, d); return "look at build/test-copy/own_file/tiki100/0000.png"
 @test
 def own_bigger():                   # its boot sector is not known: it says so
     (shot,), f, _ = tcopy("own_bigger", key("left", "up", "up") + GO + ended(), own(200), {}, (QD, QD))
@@ -674,7 +682,7 @@ def own_bigger():                   # its boot sector is not known: it says so
 
 facts, NO_DISK = screen.facts, screen.NO_DISK
 def told(name, a, b, columns, drives=(QD, QD), protect=(), **k):
-    (shot,), _, _ = tcopy(name, key("i") + screen.LOOKED + SEE, a, b, drives, protect, **k); need(shot[0]["status"] == screen.AGAIN[16], shot[0]); screen.compare(*shot, info=columns)
+    (shot,), _, _ = tcopy(name, key("i") + screen.LOOKED + SEE, a, b, drives, protect, **k); need(shot[0]["status"] == screen.AGAIN, shot[0]); screen.compare(*shot, info=columns)
 def teller(name, *a, **k): TESTS["info_" + name] = lambda: told("info_" + name, *[x() if callable(x) else x for x in a], **k)
 unlike = lambda what, kb, drive=80, write="OK": [f"{drive} TRACKS", what] + ["-"] * 6 + [write]
 def bare(kb, drive=80, starts="NO", files=("-",) * 3): return [f"{drive} TRACKS", f"{kb} KB", "1" if kb < 400 else "2", "80" if kb == 800 else "40", *files, starts, "OK"]
@@ -691,7 +699,7 @@ def info_unfinished():              # with T-COPY's marker instead of its first 
     image = bytearray(own(400)); image[:5120] = marker * 40; told("info_unfinished", bytes(image), "", (facts(image, starts="NO"), NO_DISK))
 @test
 def info_stopped():                 # BRYT: nothing has changed
-    (shot,), _, _ = tcopy("info_stopped", key("i") + ["wait:10"] + key("bryt", frames=60) + ["wait:150"] + SEE, content(400), content(400)); check(shot, None, screen.READY[0], **screen.DEFAULT)
+    (shot,), _, _ = tcopy("info_stopped", key("i") + ["wait:10"] + key("bryt", frames=60) + ["wait:150"] + SEE, content(400), content(400)); check(shot, None, screen.READY, **screen.DEFAULT)
 @test
 def info_then_copy():               # it leaves nothing behind for the copy
     steps = key("i") + screen.LOOKED + GO + YES + ended() + key("i") + screen.LOOKED + SEE + key("r") + YES + ended(2)

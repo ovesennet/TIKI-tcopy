@@ -8,22 +8,23 @@
     PUBLIC  insert, nth_text, on_off
     EXTERN  expand, put_number, scr_page
     EXTERN  vid_set, vid_palette, vid_picture
-    EXTERN  fill, blit, print_at, print_over, draw_texts, solid, at, sprite
-    EXTERN  lk_wide, lk_line, lk_line_dot, lk_not_first, lk_cell, lk_name, lk_time, lk_name_off
-    EXTERN  lk_labels, lk_upper, lk_lower, lk_single, lk_rows0, lk_rows1, lk_list
-    EXTERN  COL_BLACK, COL_G4, COL_G5, COL_LIME, COL_BLUE, COL_RED, COL_YELLOW
-    EXTERN  colours, mode, start_track, end_track, sides, verify, copy_size, format_size
+    EXTERN  fill, blit, print_at, print_over, draw_texts, at, sprite
+    EXTERN  AT_CELL, AT_CELL_DOT, AT_NAME, AT_NAME_DOT, AT_TIME, AT_TIME_DOT
+    EXTERN  labels, upper, lower, single, rows0, rows1, heads
+    EXTERN  COL_BLACK, COL_GREY, COL_GREEN, COL_RED, COL_LINE
+    EXTERN  mode, start_track, end_track, sides, verify, copy_size, format_size
     EXTERN  source, target, field, cells, disk_text, minutes, seconds, errors
     EXTERN  message, msg_track, msg_side, msg_drive, msg_which, error_no, list_at, list_next
     EXTERN  uses_source, uses_target, grid_rows
 
+LETTERS         equ 38          ; in the status line
+
     SECTION code
-scr_all:                        ; everything, also after a change of colours
-    ld      a, (colours)
+scr_all:                        ; everything
     call    vid_set
     call    vid_picture
     call    vid_palette
-    ld      hl, (lk_labels)
+    ld      hl, labels
     call    draw_texts
     ld      a, 5
 al_value:
@@ -60,10 +61,7 @@ scr_value:
     call    field_place
     pop     hl
     ld      d, 65
-    ld      a, (lk_wide)
-    rrca
-    or      COL_LIME
-    ld      c, a
+    ld      c, COL_GREEN
     xor     a
     jp      print_at
 
@@ -148,7 +146,7 @@ scr_underline:
     call    field_place
     ld      d, 75
     ld      c, 1
-    ld      a, COL_BLUE
+    ld      a, COL_GREEN
     jp      fill
 
 ; -----------------------------------------------------------------------------
@@ -193,7 +191,7 @@ od_target:
     ld      d, 126
     ld      c, 3
     or      a
-    ld      a, (lk_name_off)
+    ld      a, COL_GREY
     jr      z, od_disk
     inc     c
     ld      a, COL_BLACK
@@ -205,18 +203,14 @@ od_disk:
     call    sprite
     pop     de
     push    de
-    ld      a, (lk_name)
+    ld      a, AT_NAME + 1
     add     a, e
-    inc     a
     ld      e, a
     ld      d, 126 + 4
-    ld      hl, name_colour
-    ld      a, (lk_wide)
-    rrca
-    or      (hl)
+    ld      a, (name_colour)
     ld      c, a
     ld      hl, name
-    ld      a, (lk_name + 1)
+    ld      a, AT_NAME_DOT
     call    print_at
     pop     de
     pop     bc
@@ -252,25 +246,25 @@ scr_grids:
     jr      nz, scr_list
     ld      a, (sides)
     dec     a
-    ld      hl, (lk_single)
+    ld      hl, single
     jr      z, sg_first
-    ld      hl, (lk_upper)
+    ld      hl, upper
 sg_first:
     call    draw_texts
     call    grid_rows
     cp      8
-    ld      hl, (lk_rows0)
+    ld      hl, rows0
     call    z, draw_texts
     ld      e, GRID_X0
     call    lines
     ld      a, (sides)
     dec     a
     jr      z, sg_cells
-    ld      hl, (lk_lower)
+    ld      hl, lower
     call    draw_texts
     call    grid_rows
     cp      8
-    ld      hl, (lk_rows1)
+    ld      hl, rows1
     call    z, draw_texts
     ld      e, GRID_X1
     call    lines
@@ -300,7 +294,7 @@ sg_cell:
 ; list_next = where the next eight begin, 0 = there are no more.
 ; -----------------------------------------------------------------------------
 scr_list:
-    ld      hl, (lk_list)
+    ld      hl, heads
     call    draw_texts
     ld      a, (list_at)
     dec     a
@@ -365,7 +359,7 @@ sl_which:                       ; the text at HL, or the next one if carry is se
     rla
     call    nth_text
 sl_put:                         ; the text at HL in byte E of the line
-    ld      c, COL_G5
+    ld      c, COL_GREY
     jr      sl_print
 sl_red:
     ld      c, COL_RED
@@ -412,7 +406,6 @@ li_row:
 li_line:
     push    bc
     call    at
-    ld      a, (lk_line_dot)
     call    put_line
     inc     d
     pop     bc
@@ -425,24 +418,15 @@ li_line:
 across:                         ; a line from side to side, and one down
     push    bc
     push    de
-    ld      a, d
-    and     3                   ; (the line's colour is not dithered)
     ld      bc, 40 * 256 + 1
-    ld      a, COL_G5           ; grey in 4 colours
-    ld      hl, lk_wide
-    bit     0, (hl)
-    jr      nz, ac_fill
-    ld      a, COL_G4
-ac_fill:
+    ld      a, COL_GREY
     call    fill
     pop     de
     push    de
     ld      a, e
     add     a, 40
     ld      e, a
-    ld      a, (lk_line_dot)
-    ld      (one_byte), a
-    ld      hl, one_byte
+    ld      hl, one_dot
     ld      bc, 1 * 256 + 1
     call    blit
     pop     de
@@ -455,7 +439,7 @@ put_line:                       ; the eleven upright lines' dots in one line
     ld      hl, UPRIGHT
     ld      b, 11
 pl_dot:
-    ld      (hl), a
+    ld      (hl), COL_LINE
     inc     hl
     ld      (hl), 0
     inc     hl
@@ -486,7 +470,7 @@ cp_side:
 
 ; -----------------------------------------------------------------------------
 ; scr_cell: the cell of track D, side E: ' ', '0' = good, '1'-'8' = error; r, w, v
-; = at work on it, on a yellow ground; R = in memory; - = nothing on the source goes there.
+; = at work on it, on a grey ground; R = in memory; - = nothing on the source goes there.
 ; -----------------------------------------------------------------------------
 scr_cell:
     call    cell_ptr
@@ -514,33 +498,29 @@ sc_column:
     add     a, GRID_X1 - GRID_X0
 sc_side:
     ld      e, a
-    ld      bc, COL_BLACK * 256 + COL_LIME ; ground, letter
+    ld      bc, COL_BLACK * 256 + COL_GREEN ; ground, letter
     ld      a, (cell_text)
     cp      'a'
     jr      c, sc_not_busy
     sub     'a' - 'A'
     ld      (cell_text), a
-    ld      bc, COL_YELLOW * 256 + COL_BLACK
+    ld      bc, COL_GREY * 256 + COL_BLACK
     jr      sc_ground
 sc_not_busy:
     cp      '0'
     jr      z, sc_ground
     cp      'R'
     jr      z, sc_ground
-    ld      c, COL_G5
+    ld      c, COL_GREY
     cp      '-'
     jr      z, sc_ground
     ld      c, COL_RED
 sc_ground:
     push    bc
-    ld      a, b
-    call    solid
-    ld      c, a
-    ld      a, (lk_not_first)
-    and     c
-    ld      b, a
-    ld      a, (lk_line_dot)
-    or      b
+    ld      c, b
+    ld      a, b                ; the first pixel is the grid's
+    and     $F0
+    or      COL_LINE
     ld      hl, CELL_BOX        ; nine lines of the same four bytes
     ld      b, 9
 sc_fill:
@@ -560,11 +540,11 @@ sc_fill:
     pop     de
     pop     bc
     inc     d
-    ld      a, (lk_cell)
+    ld      a, AT_CELL
     add     a, e
     ld      e, a
     ld      hl, cell_text
-    ld      a, (lk_cell + 1)
+    ld      a, AT_CELL_DOT
     jp      print_at
 
 ; -----------------------------------------------------------------------------
@@ -577,7 +557,7 @@ scr_disk:                       ; disk_text -> what is known about the disk
     call    fill
     ld      hl, (disk_text)
     ld      de, 206 * 256 + 1
-    ld      c, COL_G5
+    ld      c, COL_GREY
     xor     a
     jp      print_at
 
@@ -591,11 +571,9 @@ scr_time:
     call    two_digits
     ld      (hl), 0
     ld      hl, number
-    ld      a, (lk_time)
-    ld      e, a
-    ld      d, 206
-    ld      c, COL_G5
-    ld      a, (lk_time + 1)
+    ld      de, 206 * 256 + AT_TIME
+    ld      c, COL_GREY
+    ld      a, AT_TIME_DOT
     jp      print_over
 
 scr_errors:
@@ -610,7 +588,7 @@ scr_errors:
     call    put_number
     ld      hl, errors_text
     ld      de, 206 * 256 + 90
-    ld      c, COL_G5
+    ld      c, COL_GREY
     ld      a, (errors)
     or      a
     jr      z, se_print
@@ -619,26 +597,15 @@ se_print:
     xor     a
     jp      print_at
 
-; scr_status: the text at message: colour, the text for 16 colours, 0, the one for
-; 4 colours, 0. In it: 1 = the source's letter, 2 = the target's, 3 = msg_track,
-; 4 = msg_side, 5 = msg_drive's letter, 6 = the text at msg_which, 7 = the error's number.
+; scr_status: the text at message: colour, text, 0. In it: 1 = the source's letter, 2 = the
+; target's, 3 = msg_track, 4 = msg_side, 5 = msg_drive's letter, 6 = the text at msg_which,
+; 7 = the error's number.
 ; It is packed: see expand. Only the letters that have changed are drawn.
 scr_status:
     ld      hl, (message)
     ld      a, (hl)
     inc     hl
-    cp      COL_YELLOW          ; a request. Yellow is red in 4 colours: use grey there
-    jr      nz, ss_colour
-    ld      c, a
-    ld      a, (lk_wide)
-    or      a
-    ld      a, c
-    jr      z, ss_colour
-    ld      a, COL_G5
-ss_colour:
     ld      (st_colour), a
-    ld      a, (lk_wide)        ; = 4 colours
-    call    nth_text
     ld      de, st_text
     call    expand
     ld      hl, st_old          ; another colour, or nothing there: from the start
@@ -651,19 +618,14 @@ ss_colour:
     ld      a, COL_BLACK
     call    fill
     ld      hl, st_shown
-    ld      b, 80
+    ld      b, LETTERS
 ss_blank:
     ld      (hl), ' '
     inc     hl
     djnz    ss_blank
 ss_changes:
     ld      hl, st_text         ; blanks to the end
-    ld      b, 38
-    ld      a, (lk_wide)
-    or      a
-    jr      z, ss_pad
-    ld      b, 76
-ss_pad:
+    ld      b, LETTERS
     push    bc
 ss_find:
     ld      a, (hl)
@@ -679,8 +641,7 @@ ss_tail:
     ld      (hl), 0
 ss_full:
     pop     bc
-    ld      de, 0               ; E = byte, D = pixel
-    ld      e, 3
+    ld      de, 224 * 256 + 3
     ld      hl, st_text
 ss_letter:
     push    bc
@@ -695,28 +656,16 @@ ss_letter:
     ld      (one_byte), a
     ld      a, (st_colour)
     ld      c, a
-    ld      a, d
-    ld      d, 224
+    xor     a
     ld      hl, one_byte
     call    print_over
 ss_same:
     pop     hl
     pop     de
     inc     hl
-    ld      a, e                ; 3 bytes on, or 1 and a half
-    add     a, 3
-    ld      e, a
-    ld      a, (lk_wide)
-    or      a
-    jr      z, ss_next
-    dec     e
-    dec     e
-    ld      a, d
-    xor     2
-    ld      d, a
-    jr      nz, ss_next
+    inc     e                   ; 3 bytes on
     inc     e
-ss_next:
+    inc     e
     pop     bc
     djnz    ss_letter
     ret
@@ -783,6 +732,7 @@ error_names: defb "LOST SECTOR", 0, "UNFORMATTED", 0, "NO DATA", 0, "BAD HEADER"
 name:       defb "A:", 0
 cell_text:  defb "0", 0
 one_byte:   defb 0, 0
+one_dot:    defb COL_LINE
 errors_text: defb "ERRORS 000", 0
 
     SECTION bss
@@ -791,5 +741,5 @@ list_line:  defs 1
 name_colour: defs 1
 st_old:     defs 1              ; the colour of what is shown, 0 = nothing
 st_colour:  defs 1
-st_text:    defs 81
-st_shown:   defs 81
+st_text:    defs LETTERS + 1
+st_shown:   defs LETTERS + 1

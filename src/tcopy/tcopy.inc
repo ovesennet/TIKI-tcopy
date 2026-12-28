@@ -1,15 +1,22 @@
 ; T-COPY: memory, and what the parts share.
 PROG            equ $8000       ; the program: video RAM covers all below while drawing
-STACK_TOP       equ $FAF0       ; the free part after the ROM's own code, from F9E9
+STACK_TOP       equ $FAE0       ; the free part after the ROM's own code, from F9E9
 FREE_END        equ $E000       ; the ROM's console. What was below it, TIKO, is overwritten
 BOOT_AT         equ $FB00       ; free until the ROM reads a boot sector there
-MASKS           equ $FB00       ; 2 bytes for each track in memory, at most 160
-SLOTS           equ $FC40       ; 1 for each slot, at most 80
+MASKS           equ $FAE0       ; 2 bytes for each track in memory, at most 160
+SLOTS           equ $FC20       ; 1 for each slot, at most SLOTS_MOST
+SLOTS_MOST      equ 112
 LIST_AT         equ $FC90       ; the driver's list, to FEF8. The interrupt vectors are at FF00
 UPRIGHT         equ LIST_AT     ; 44. It is made anew for each track that is formatted, so what is only
 CELL_BOX        equ UPRIGHT + 44 ; 36   needed while a text or a cell is drawn can be there too
 TEXT_LINE       equ CELL_BOX + 36 ; 32
+HOLD            equ LIST_AT     ; 512. A sector on its way to or from video RAM can too
 PAGE            equ $7E00       ; one sector to work in; with one drive full of E5
+
+; Places for 512 bytes that are hidden in video RAM (see hide in video.asm). In SLOTS they are
+; 224-255: that is where the ROM's part is, so no slot in main memory has such a high byte.
+HIDE_AT         equ FREE_END / 256
+HIDE_MOST       equ 32
 
 ROM_BOOT        equ $F003       ; starts from the disk in A:
 ROM_CONST       equ $F006       ; NZ = there is a key

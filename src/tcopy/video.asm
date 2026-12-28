@@ -1,19 +1,24 @@
-; T-COPY - tcopy/video.asm: colour modes, palette, and drawing in video RAM.
+; T-COPY - tcopy/video.asm: the screen's mode and palette, drawing in video RAM, and the
+; data that is hidden there.
 ;
-; Places are a line and a byte (128 a line), and for texts a pixel in the byte: 0-1
-; in 16 colours, 0-3 in 4. The two modes differ only in the tables build\gfx\look.asm.
+; Places are a line and a byte (128 a line, two pixels each), and for texts the pixel in it.
+; A colour is a byte with both of its pixels. The mode is the one with 16 colours, but there
+; are only four: the palette has them four times, so that the two high bits of each pixel do
+; not show. They hold data from the disk (hide, fetch), and all that is drawn leaves them as
+; they are.
 ; Video RAM is mapped with interrupts off, never longer than a character takes,
 ; except when the picture is unpacked: the ROM's timer writes PORT_SYSTEM.
 
     INCLUDE "tiki.inc"
     INCLUDE "tcopy/tcopy.inc"
 
-    PUBLIC  vid_init, vid_shutdown, vid_set, vid_palette, vid_picture
-    PUBLIC  fill, blit, print_at, print_over, draw_texts, solid, at
+    PUBLIC  vid_init, vid_shutdown, vid_set, vid_palette, vid_picture, hide, fetch
+    PUBLIC  fill, blit, print_at, print_over, draw_texts, at
     PUBLIC  tx_erase, sprite
-    PUBLIC  lk_wide, lk_line, lk_line_dot, lk_not_first, lk_cell, lk_name, lk_time, lk_name_off
-    PUBLIC  lk_labels, lk_upper, lk_lower, lk_single, lk_rows0, lk_rows1, lk_list
-    EXTERN  look16, look4, dark16, COL_BLACK, dark, clear_page
+    EXTERN  palette4, picture, sprites, clear_page, key_watch
+
+MODE            equ $30         ; PORT_MODE: 16 colours
+HIDDEN          equ $CC         ; the bits of a byte in video RAM that do not show
 
     SECTION code
 vram_on:
@@ -54,48 +59,37 @@ vid_shutdown:
     jp      ROM_CONOUT
 
 ; -----------------------------------------------------------------------------
-; vid_set: A = 0 for 16 colours, 1 for 4. All black until vid_palette.
+; vid_set: the mode, all black until vid_palette.
 ; -----------------------------------------------------------------------------
 vid_set:
-    ld      hl, look16
-    or      a
-    jr      z, st_copy
-    ld      hl, look4
-st_copy:
-    ld      de, lk_mode
-    ld      bc, LK_LEN
-    ldir
-    ld      hl, 0
+    ld      h, 0
     call    palette
     ld      hl, MODE_COPY
     di
     ld      a, (hl)
     and     $4F
-    ld      b, a
-    ld      a, (lk_mode)
-    or      b
+    or      MODE
     ld      (hl), a
     out     (PORT_MODE), a
     ei
     ret
 
-vid_palette:                    ; the mode's colours, or in 16 colours the dark ones
-    ld      hl, (lk_palette)
-    ld      a, (lk_wide)
-    or      a
-    jr      nz, palette
-    ld      a, (dark)
-    or      a
-    jr      z, palette
-    ld      hl, dark16
-palette:                        ; HL = 16 colours, or 0: all black
+vid_palette:
+    ld      hl, palette4
+palette:                        ; HL = 4 colours, or H = 0: all black
     ld      b, 0
 pa_loop:
     ld      a, h
     or      a
     jr      z, pa_put
+    push    hl
+    ld      a, b
+    and     3
+    ld      e, a
+    ld      d, 0
+    add     hl, de
     ld      a, (hl)
-    inc     hl
+    pop     hl
 pa_put:
     call    pal_write
     inc     b
@@ -130,15 +124,103 @@ pw_wait:
     pop     hl
     ret
 
-vid_picture:                    ; the whole screen, without texts
+vid_picture:                    ; the whole screen, without texts. Nothing is hidden there then
     di
     call    vram_on
-    ld      hl, (lk_picture)
+    ld      hl, picture
     ld      de, 0
     call    unpack
     call    vram_off
     ei
     ret
+
+; -----------------------------------------------------------------------------
+; hide: the 512 bytes of page H (its high byte) to hidden place A: 0-31, + HIDE_AT. Each has 8 lines.
+; fetch: place A to page D. They go by HOLD, since a page can be where video RAM is. The keys
+; are looked at each time: ten of them take 0.2 seconds.
+; -----------------------------------------------------------------------------
+hide:
+    push    af
+    ld      l, 0
+    ld      de, HOLD
+    ld      bc, 512
+    ldir
+    pop     af
+    call    hi_place
+hi_part:
+    push    bc
+    di
+    call    vram_on
+    ld      b, 32
+hi_byte:                        ; bits 7, 6, 3, 2 to the first byte, the others to the second
+    ld      a, (de)
+    inc     de
+    ld      c, a
+    xor     (hl)
+    and     HIDDEN
+    xor     (hl)
+    ld      (hl), a
+    inc     hl
+    ld      a, c
+    add     a, a
+    add     a, a
+    xor     (hl)
+    and     HIDDEN
+    xor     (hl)
+    ld      (hl), a
+    inc     hl
+    djnz    hi_byte
+    call    vram_off
+    ei
+    pop     bc
+    djnz    hi_part
+hi_keys:
+    di
+    call    key_watch
+    ei
+    ret
+hi_place:                       ; HL = video RAM, DE = HOLD, B = the parts
+    and     HIDE_MOST - 1
+    add     a, a
+    add     a, a
+    ld      h, a
+    ld      l, 0
+    ld      de, HOLD
+    ld      b, 16
+    ret
+
+fetch:
+    push    de
+    call    hi_place
+ft_part:
+    push    bc
+    di
+    call    vram_on
+    ld      b, 32
+ft_byte:
+    ld      a, (hl)
+    inc     hl
+    and     HIDDEN
+    ld      c, a
+    ld      a, (hl)
+    inc     hl
+    and     HIDDEN
+    rrca
+    rrca
+    or      c
+    ld      (de), a
+    inc     de
+    djnz    ft_byte
+    call    vram_off
+    ei
+    pop     bc
+    djnz    ft_part
+    pop     de
+    ld      e, 0
+    ld      hl, HOLD
+    ld      bc, 512
+    ldir
+    jr      hi_keys
 
 ; HL to DE. The format is ZX0 by Einar Saukas, version 1, and this is close to his standard
 ; decoder.
@@ -211,7 +293,7 @@ sprite:
 sp_find:
     push    de
     push    bc
-    ld      hl, (lk_sprites)
+    ld      hl, sprites
     add     a, a
     ld      e, a
     ld      d, 0
@@ -246,8 +328,7 @@ sp_line:
     jp      clear_page
 
 ; -----------------------------------------------------------------------------
-; Helpers. at: HL = address of line D, byte E of the layout. solid: A = the byte that is all
-; colour A (not for the dithered ones); keeps the other registers.
+; at: HL = address of line D, byte E of the layout.
 ; -----------------------------------------------------------------------------
 at:
     ld      h, d
@@ -259,47 +340,23 @@ at:
     add     a, LEFT
     ld      l, a
     ret
-colour_ptr:                     ; HL = colour A's four bytes
-    ld      l, a
-    ld      h, 0
-    add     hl, hl
-    add     hl, hl
-    ld      a, l
-    push    de
-    ld      de, (lk_colours)
-    add     hl, de
-    pop     de
-    ret
-solid:
-    push    hl
-    call    colour_ptr
-    ld      a, (hl)
-    pop     hl
-    ret
 
 ; -----------------------------------------------------------------------------
 ; fill: colour A in line D, byte E, B bytes wide, C lines high.
 ; -----------------------------------------------------------------------------
 fill:
-    call    colour_ptr
-    ld      (fl_colour), hl
-fl_line:
+    push    af
     push    de
     push    bc
-    ld      a, d
-    and     3
-    ld      hl, (fl_colour)
-    add     a, l
-    ld      l, a
-    jr      nc, fl_same
-    inc     h
-fl_same:
-    ld      c, (hl)
+    ld      c, a
     call    at
     di
     call    vram_on
 fl_byte:
-    ld      (hl), c
+    ld      a, (hl)
+    and     HIDDEN
+    or      c
+    ld      (hl), a
     inc     hl
     djnz    fl_byte
     call    vram_off
@@ -307,8 +364,9 @@ fl_byte:
     pop     bc
     pop     de
     inc     d
+    pop     af
     dec     c
-    jr      nz, fl_line
+    jr      nz, fill
     ret
 
 ; -----------------------------------------------------------------------------
@@ -321,11 +379,16 @@ blit:
     call    at
     ex      de, hl              ; DE = video RAM
     pop     hl
-    ld      c, b
-    ld      b, 0
     di
     call    vram_on
-    ldir
+bl_byte:
+    ld      a, (de)
+    and     HIDDEN
+    or      (hl)
+    ld      (de), a
+    inc     hl
+    inc     de
+    djnz    bl_byte
     call    vram_off
     ei
     pop     bc
@@ -336,8 +399,8 @@ blit:
     ret
 
 ; -----------------------------------------------------------------------------
-; print_at: the text at HL, ending with 0, in line D, byte E, pixel A, colour C
-; (+128 = double width). Only the letters' own dots are drawn; print_over draws
+; print_at: the text at HL, ending with 0, in line D, byte E, pixel A, colour
+; C. Only the letters' own dots are drawn; print_over draws
 ; the black around them too. Returns HL past the 0.
 ; -----------------------------------------------------------------------------
 print_over:
@@ -352,12 +415,6 @@ pr_go:
     pop     af
     ld      (tx_sub), a
     ld      a, c
-    rlca
-    and     1
-    ld      (tx_wide), a
-    ld      a, c
-    and     $7F
-    call    solid
     ld      (tx_colour), a
     push    hl
     call    at
@@ -380,7 +437,7 @@ put_char:
     jr      z, pc_letter
     ld      a, (tx_colour)
     push    af
-    xor     a                   ; (black is 0 in both modes)
+    xor     a                   ; (black is 0)
     ld      (tx_colour), a
     ld      a, 127
     push    bc
@@ -391,23 +448,10 @@ put_char:
 pc_letter:
     ld      a, c
     call    draw_char
-    ld      a, (tx_wide)        ; 6 or 12 pixels on
-    or      a
-    ld      a, (tx_sub)
-    jr      z, pc_six
-    add     a, 6
-pc_six:
-    add     a, 6
-    ld      hl, (tx_pos)
-    ld      bc, (lk_dots)
-pc_step:
-    cp      c
-    jr      c, pc_there
-    sub     c
+    ld      hl, (tx_pos)        ; 6 pixels on
     inc     hl
-    jr      pc_step
-pc_there:
-    ld      (tx_sub), a
+    inc     hl
+    inc     hl
     ld      (tx_pos), hl
     ret
 
@@ -455,9 +499,6 @@ dc_row:
     push    de
     ld      d, a                ; DE = the row's dots, from the left
     ld      e, 0
-    ld      a, (tx_wide)
-    or      a
-    call    nz, widen
     ld      a, (tx_sub)
     or      a
     jr      z, dc_byte
@@ -470,23 +511,16 @@ dc_byte:
     ld      a, d
     or      e
     jr      z, dc_next
-    ld      a, (lk_dots)        ; this byte's dots into A
+    sla     e                   ; this byte's two dots, as its bits
+    rl      d
+    sbc     a, a
+    and     $03
     ld      b, a
-    xor     a
-dc_dots:
     sla     e
     rl      d
-    rla
-    djnz    dc_dots
-    push    hl                  ; and from them, its bits
-    ld      hl, (lk_expand)
-    add     a, l
-    ld      l, a
-    jr      nc, dc_same
-    inc     h
-dc_same:
-    ld      a, (hl)
-    pop     hl
+    sbc     a, a
+    and     $30
+    or      b
     ld      c, a
     cpl
     and     (hl)
@@ -506,21 +540,6 @@ dc_next:
     djnz    dc_row
     call    vram_off
     ei
-    ret
-
-widen:                          ; each of the 8 dots in D becomes two in DE
-    ld      c, d
-    ld      b, 8
-wi_dot:
-    sla     c
-    sbc     a, a
-    rra
-    rl      e
-    rl      d
-    rra
-    rl      e
-    rl      d
-    djnz    wi_dot
     ret
 
 ; -----------------------------------------------------------------------------
@@ -548,34 +567,8 @@ full:       defs 8, $FC
 
     SECTION bss
 old_hook:   defs 1
-fl_colour:  defs 2
 tx_erase:   defs 1
 tx_sub:     defs 1
-tx_wide:    defs 1
 tx_colour:  defs 1
 tx_pos:     defs 2
-; The colour mode in use, a copy of look16 or look4 (tools\make-gfx.py).
-lk_mode:    defs 1              ; bits 5-4 of PORT_MODE
-lk_dots:    defs 1              ; pixels in a byte
-lk_wide:    defs 1              ; 1 = values are in double width
-lk_line:    defs 1              ; the grid lines: a whole byte,
-lk_line_dot: defs 1             ; its first pixel only,
-lk_not_first: defs 1            ; and a mask without the first pixel
-lk_cell:    defs 2              ; from a cell's edge to its digit: byte, pixel
-lk_name:    defs 2              ; the drive's name on the disk: byte, pixel
-lk_time:    defs 2              ; the clock's digits
-lk_name_off: defs 1             ; the colour of the name of a drive that is not used
-lk_expand:  defs 2              ; pixels -> bits
-lk_colours: defs 2
-lk_palette: defs 2
-lk_picture: defs 2
-lk_sprites: defs 2              ; the five addresses
-lk_labels:  defs 2              ; lists for draw_texts
-lk_upper:   defs 2
-lk_lower:   defs 2
-lk_single:  defs 2
-lk_rows0:   defs 2              ; rows 4-7
-lk_rows1:   defs 2
-lk_list:    defs 2              ; the headings of the list of errors
-LK_LEN      equ 37
 sp_dots:    defs 13

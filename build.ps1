@@ -23,7 +23,10 @@ $bss = Symbol "__bss_head"; $end = Symbol "__bss_tail"; $low = Symbol "__disk_da
 if ((Symbol "__disk_bss_tail") -gt 0x100) { throw "the driver's variables do not fit" }
 if ($end -gt 0xE000) { throw "the program is too big: it ends at $('{0:X}' -f $end)" }
 if ($low -gt 0x6000 -or $low + $bss - 0x8000 -gt 0x8000) { throw "the lower part is too big: it ends at $('{0:X}' -f $low)" }
-if ($low -gt 0x2400 -or $end -gt 0xAC00) { throw "copying with one drive has too little memory: $('{0:X}' -f $low), $('{0:X}' -f $end)" }
+# Copying with one drive: the slots of 512 bytes that are left, and 32 more in video RAM. A track is ten.
+$slots = [Math]::Floor((0x7E00 - $low) / 512) + [Math]::Floor((0xE000 - $end) / 512) + 32
+if ($slots -gt 112) { throw "SLOTS in tcopy.inc has no room for $slots slots" }
+if ($slots -lt 110) { throw "copying with one drive has too little memory: $slots slots" }
 $com = [IO.File]::ReadAllBytes("$out\tcopy_boot.bin") + [IO.File]::ReadAllBytes("$out\tcopy_code.bin")[0..($bss - 0x8001)]
 [IO.File]::WriteAllBytes("$out\TCOPY.COM", $com)
 Remove-Item "$out\tcopy*.bin", "$out\gfx\*.o"
@@ -43,4 +46,4 @@ foreach ($f in "TCOPY.COM", "DT.COM") {
     & python -I "$root\tools\dsk-addfile.py" "$out\test.dsk" "$out\$f" --name $f --replace | Out-Null
     if ($LASTEXITCODE) { throw "disk image failed" }
 }
-Write-Host "OK: TCOPY.COM $($com.Length) bytes, 0100-$('{0:X}' -f $low) and 8000-$('{0:X}' -f $end). DT.COM $((Get-Item "$out\DT.COM").Length) bytes"
+Write-Host "OK: TCOPY.COM $($com.Length) bytes, 0100-$('{0:X}' -f $low) and 8000-$('{0:X}' -f $end), $slots slots. DT.COM $((Get-Item "$out\DT.COM").Length) bytes"
